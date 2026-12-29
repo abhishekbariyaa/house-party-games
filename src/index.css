@@ -4,22 +4,67 @@
 
 @layer base {
   :root {
-    --bg-main: #0B0B10;
-    --surface-card: #15151F;
-    --surface-card-hover: #1C1C29;
-    --surface-border: rgba(255, 255, 255, 0.08);
-    --accent-primary: #6366F1;
+    /* Stageshow Dark Design Tokens */
+    --ss-canvas: #09090D;
+    --ss-surface: #13131D;
+    --ss-surface-hover: #1A1A28;
+    --ss-raised: #1F1F30;
+    --ss-well: #0B0B11;
+    --ss-line: rgba(255, 255, 255, 0.08);
+    --ss-line-faint: rgba(255, 255, 255, 0.04);
+    --ss-line-strong: rgba(255, 255, 255, 0.16);
+
+    /* Text & Inks */
+    --ss-text-strong: #F4F4F6;
+    --ss-text: #9E9EA8;
+    --ss-text-faint: #5E5E6B;
+    --ss-icon: #9A9AA4;
+
+    /* Accents & Status */
+    --ss-accent: #6366F1;
+    --ss-accent-soft: rgba(99, 102, 241, 0.15);
+    --ss-accent-glow: rgba(99, 102, 241, 0.35);
+    --ss-success: #10B981;
+    --ss-success-soft: rgba(16, 185, 129, 0.15);
+    --ss-danger: #EF4444;
+    --ss-warning: #F59E0B;
+
+    /* Radii Scale */
+    --ss-radius-sm: 8px;
+    --ss-radius-md: 12px;
+    --ss-radius-lg: 16px;
+    --ss-radius-xl: 24px;
+    --ss-radius-pill: 9999px;
+
+    /* Depth & Shadows */
+    --ss-shadow-card: 0 0 0 1px var(--ss-line), 0 4px 16px rgba(0, 0, 0, 0.35);
+    --ss-shadow-float: 0 0 0 1px var(--ss-line), 0 8px 24px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+    --ss-shadow-lift: 0 0 0 1px var(--ss-line-strong), 0 16px 36px -4px rgba(0, 0, 0, 0.65);
+    --ss-shadow-hero: 0 0 0 1px var(--ss-line), 0 30px 60px -12px rgba(0, 0, 0, 0.65);
+
+    /* Retrofit aliases */
+    --bg-main: var(--ss-canvas);
+    --surface-card: var(--ss-surface);
+    --surface-card-hover: var(--ss-surface-hover);
+    --surface-border: var(--ss-line);
+    --accent-primary: var(--ss-accent);
   }
 
   * {
     -webkit-tap-highlight-color: transparent;
     user-select: none;
     -webkit-user-select: none;
+    box-sizing: border-box;
   }
 
   input, textarea {
     user-select: text;
     -webkit-user-select: text;
+  }
+
+  :focus-visible {
+    outline: 2px solid #a5b4fc;
+    outline-offset: 3px;
   }
 
   html, body, #root {
@@ -28,11 +73,20 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    background-color: #0B0B10;
-    color: #FFFFFF;
+    background-color: var(--ss-canvas);
+    color: var(--ss-text-strong);
     font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -41,6 +95,31 @@ body {
   overscroll-behavior-y: none;
   position: fixed;
   inset: 0;
+}
+
+/* Atmospheric Ground Orbs inspired by Stageshow */
+.ss-ground {
+  --orb-1: #6366f1;
+  --orb-2: #8b5cf6;
+  --orb-3: #0ea5e9;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(70% 60% at 10% 5%, color-mix(in srgb, var(--orb-1) 18%, transparent), transparent 70%),
+    radial-gradient(65% 55% at 92% 90%, color-mix(in srgb, var(--orb-2) 15%, transparent), transparent 70%),
+    radial-gradient(50% 50% at 85% 15%, color-mix(in srgb, var(--orb-3) 12%, transparent), transparent 70%),
+    var(--ss-canvas);
+}
+
+/* Tactile button highlight */
+.tactile-press {
+  transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.15s ease, background-color 0.15s ease;
+}
+.tactile-press:active {
+  transform: scale(0.97);
 }
 
 /* Thermal Receipt Edge for Post-Game */

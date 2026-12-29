@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import confetti from 'canvas-confetti';
+import { celebrate } from '../../utils/celebrate';
 import { Radio, Send, Lock, RotateCcw, Check, Users } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
 import type { WavelengthGameState } from '../../types/game';
@@ -12,42 +12,51 @@ export const WavelengthView: React.FC = () => {
     localPlayer, 
     devPerspectiveId, 
     dispatchIntent, 
+    advancePhase,
     startGame, 
     resetToLobby 
   } = useGameStore();
 
   const [clueInput, setClueInput] = useState('');
-  const [localDialValue, setLocalDialValue] = useState(50);
+  const [now, setNow] = useState(Date.now);
+  const [localDialValue, setLocalDialValue] = useState(() => {
+    const id = devPerspectiveId || localPlayer.id;
+    return (room?.gameState as WavelengthGameState | undefined)?.guesses?.[id] ?? 50;
+  });
 
-  if (!room || !room.gameState) return null;
-
-  const gs = room.gameState as WavelengthGameState;
+  const gs = room?.gameState as WavelengthGameState | undefined;
   const activePerspectiveId = devPerspectiveId || localPlayer.id;
-  const isPsychic = activePerspectiveId === gs.psychicId;
+  const isPsychic = activePerspectiveId === gs?.psychicId;
   const isHost = localPlayer.isHost;
 
-  const psychicPlayer = room.players.find((p) => p.id === gs.psychicId);
-  const isLocked = Boolean(gs.lockedGuesses?.[activePerspectiveId]);
+  const psychicPlayer = room?.players.find((p) => p.id === gs?.psychicId);
+  const isLocked = Boolean(gs?.lockedGuesses?.[activePerspectiveId]);
 
-  // Sync dial value with store
   useEffect(() => {
-    if (gs.guesses?.[activePerspectiveId] !== undefined) {
-      setLocalDialValue(gs.guesses[activePerspectiveId]);
-    } else {
-      setLocalDialValue(50);
-    }
-  }, [activePerspectiveId, gs.guesses]);
+    if (room?.phase !== 'VOTING' || !room.timerEndAt) return;
+    const timer = window.setInterval(() => {
+      const time = Date.now();
+      setNow(time);
+      if (time >= room.timerEndAt! && isHost) {
+        window.clearInterval(timer);
+        advancePhase('REVEAL');
+      }
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [room?.phase, room?.timerEndAt, isHost, advancePhase]);
 
   // Trigger confetti on reveal
   useEffect(() => {
-    if (room.phase === 'REVEAL') {
-      confetti({
+    if (room?.phase === 'REVEAL') {
+      celebrate({
         particleCount: 60,
         spread: 70,
         origin: { y: 0.6 },
       });
     }
-  }, [room.phase]);
+  }, [room?.phase]);
+
+  if (!room || !gs) return null;
 
   const handleDialChange = (val: number) => {
     setLocalDialValue(val);
@@ -188,7 +197,7 @@ export const WavelengthView: React.FC = () => {
         {/* Tuner Deck */}
         <div className="flex-1 w-full bg-[#14141E] rounded-3xl border border-white/10 p-4 flex flex-col justify-between shadow-xl">
           <div className="flex items-center justify-between text-xs font-semibold text-white/40">
-            <span>Spectrum Dial</span>
+            <span>Spectrum Dial {room.timerEndAt ? `· ${Math.max(0, Math.ceil((room.timerEndAt - now) / 1000))}s left` : ''}</span>
             <span className={isLocked ? 'text-emerald-400' : 'text-indigo-400'}>
               {isLocked ? 'Locked In' : 'Drag to tune'}
             </span>

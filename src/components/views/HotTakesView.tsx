@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import confetti from 'canvas-confetti';
+import { celebrate } from '../../utils/celebrate';
 import { RotateCcw, Check } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
 import type { HotTakesGameState } from '../../types/game';
 import { ArcadeButton } from '../arcade/ArcadeButton';
 import { SecretRoleShutter } from '../arcade/SecretRoleShutter';
+import { RoundReady } from '../arcade/RoundReady';
 
 export const HotTakesView: React.FC = () => {
   const { 
@@ -20,19 +21,17 @@ export const HotTakesView: React.FC = () => {
 
   const [rantTimer, setRantTimer] = useState<number>(45);
 
-  if (!room || !room.gameState) return null;
-
-  const gs = room.gameState as HotTakesGameState;
+  const gs = room?.gameState as HotTakesGameState | undefined;
   const activePerspectiveId = devPerspectiveId || localPlayer.id;
-  const isSpeaker = activePerspectiveId === gs.speakerId;
+  const isSpeaker = activePerspectiveId === gs?.speakerId;
   const isHost = localPlayer.isHost;
 
-  const speakerPlayer = room.players.find((p) => p.id === gs.speakerId);
-  const myVote = gs.votes?.[activePerspectiveId];
+  const speakerPlayer = room?.players.find((p) => p.id === gs?.speakerId);
+  const myVote = gs?.votes?.[activePerspectiveId];
 
   // 45s Rant Timer in ACTION phase
   useEffect(() => {
-    if (room.phase === 'ACTION' && room.timerEndAt) {
+    if (room?.phase === 'ACTION' && room.timerEndAt) {
       const interval = setInterval(() => {
         const remaining = Math.max(0, Math.ceil((room.timerEndAt! - Date.now()) / 1000));
         setRantTimer(remaining);
@@ -43,18 +42,20 @@ export const HotTakesView: React.FC = () => {
       }, 500);
       return () => clearInterval(interval);
     }
-  }, [room.phase, room.timerEndAt, isHost]);
+  }, [room?.phase, room?.timerEndAt, isHost, advancePhase]);
 
   // Trigger confetti on reveal
   useEffect(() => {
-    if (room.phase === 'REVEAL') {
-      confetti({
+    if (room?.phase === 'REVEAL') {
+      celebrate({
         particleCount: 50,
         spread: 60,
         origin: { y: 0.6 },
       });
     }
-  }, [room.phase]);
+  }, [room?.phase]);
+
+  if (!room || !gs) return null;
 
   const sendReaction = (badge: 'SUS' | 'SPICY' | 'CAP') => {
     dispatchIntent('HOT_TAKES_SEND_REACTION', { badge });
@@ -121,21 +122,7 @@ export const HotTakesView: React.FC = () => {
           </SecretRoleShutter>
         </div>
 
-        {/* Host Advance */}
-        {isHost ? (
-          <ArcadeButton
-            color="amber"
-            size="lg"
-            fullWidth
-            onClick={() => advancePhase('ACTION')}
-          >
-            Start 45s Rant
-          </ArcadeButton>
-        ) : (
-          <div className="py-3.5 px-4 rounded-2xl bg-white/5 border border-white/5 text-center text-xs font-medium text-white/40">
-            Waiting for host to start rant timer...
-          </div>
-        )}
+        <RoundReady onStart={() => advancePhase('ACTION')} startLabel="Start 45 second round" />
       </div>
     );
   }
@@ -150,7 +137,7 @@ export const HotTakesView: React.FC = () => {
             {gs.reactions?.map((r) => (
               <motion.div
                 key={r.id}
-                initial={{ opacity: 1, y: 120, x: (Math.random() - 0.5) * 160, scale: 0.8 }}
+                initial={{ opacity: 1, y: 120, x: (r.x - 50) * 2, scale: 0.8 }}
                 animate={{ opacity: 0, y: -60, scale: 1.2 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 1.8, ease: 'easeOut' }}
@@ -366,13 +353,14 @@ export const HotTakesView: React.FC = () => {
             Next Hot Seat Round
           </ArcadeButton>
         )}
-        <button
+        {isHost && <button
           type="button"
           onClick={resetToLobby}
           className="w-full py-3 rounded-2xl text-xs font-bold text-white/50 hover:text-white/80 transition-colors"
         >
           Return to Lobby
-        </button>
+        </button>}
+        {!isHost && <p role="status" className="text-center text-xs text-white/60">Waiting for the host to continue.</p>}
       </div>
     </div>
   );

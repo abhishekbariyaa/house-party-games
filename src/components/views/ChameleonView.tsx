@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import confetti from 'canvas-confetti';
-import { CheckCircle, Clock, RotateCcw, ArrowRight, Check } from 'lucide-react';
+import { celebrate } from '../../utils/celebrate';
+import { CheckCircle, Clock, RotateCcw, Check } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
 import type { ChameleonGameState } from '../../types/game';
 import { ArcadeButton } from '../arcade/ArcadeButton';
 import { SecretRoleShutter } from '../arcade/SecretRoleShutter';
+import { RoundReady } from '../arcade/RoundReady';
 
 export const ChameleonView: React.FC = () => {
   const { 
@@ -19,24 +20,22 @@ export const ChameleonView: React.FC = () => {
 
   const [suddenDeathTimer, setSuddenDeathTimer] = useState<number | null>(null);
 
-  if (!room || !room.gameState) return null;
-
-  const gs = room.gameState as ChameleonGameState;
+  const gs = room?.gameState as ChameleonGameState | undefined;
   const activePerspectiveId = devPerspectiveId || localPlayer.id;
-  const isChameleon = activePerspectiveId === gs.chameleonId;
+  const isChameleon = activePerspectiveId === gs?.chameleonId;
   const isHost = localPlayer.isHost;
 
-  const currentSpeakerId = gs.speakerOrder?.[gs.currentSpeakerIndex];
+  const currentSpeakerId = gs?.speakerOrder?.[gs?.currentSpeakerIndex ?? 0];
   const isMySpeakerTurn = activePerspectiveId === currentSpeakerId;
-  const currentSpeakerPlayer = room.players.find((p) => p.id === currentSpeakerId);
+  const currentSpeakerPlayer = room?.players.find((p) => p.id === currentSpeakerId);
 
   // Active non-AFK players
-  const activePlayers = room.players.filter((p) => !p.isAFK && p.isConnected);
-  const myVote = gs.votes?.[activePerspectiveId];
+  const activePlayers = room?.players.filter((p) => room.roundPlayerIds?.includes(p.id)) || [];
+  const myVote = gs?.votes?.[activePerspectiveId];
 
   // 15s Sudden Death Countdown listener for Chameleon
   useEffect(() => {
-    if (room.phase === 'REVEAL' && gs.chameleonCaught && !gs.chameleonGuess && room.timerEndAt) {
+    if (room?.phase === 'REVEAL' && gs?.chameleonCaught && !gs?.chameleonGuess && room.timerEndAt) {
       const interval = setInterval(() => {
         const remaining = Math.max(0, Math.ceil((room.timerEndAt! - Date.now()) / 1000));
         setSuddenDeathTimer(remaining);
@@ -49,18 +48,20 @@ export const ChameleonView: React.FC = () => {
       }, 250);
       return () => clearInterval(interval);
     }
-  }, [room.phase, gs.chameleonCaught, gs.chameleonGuess, room.timerEndAt, isHost]);
+  }, [room?.phase, gs?.chameleonCaught, gs?.chameleonGuess, room?.timerEndAt, isHost, dispatchIntent]);
 
   // Trigger confetti on reveal
   useEffect(() => {
-    if (room.phase === 'REVEAL') {
-      confetti({
+    if (room?.phase === 'REVEAL') {
+      celebrate({
         particleCount: 50,
         spread: 60,
         origin: { y: 0.7 },
       });
     }
-  }, [room.phase]);
+  }, [room?.phase]);
+
+  if (!room || !gs) return null;
 
   // 1. DEAL PHASE: Secret Role Shutter
   if (room.phase === 'DEAL') {
@@ -125,22 +126,7 @@ export const ChameleonView: React.FC = () => {
           </SecretRoleShutter>
         </div>
 
-        {/* Host Ready Button */}
-        {isHost ? (
-          <ArcadeButton
-            color="green"
-            size="lg"
-            fullWidth
-            onClick={() => advancePhase('ACTION')}
-            icon={<ArrowRight className="w-4 h-4" />}
-          >
-            Start Clue Round
-          </ArcadeButton>
-        ) : (
-          <div className="py-3 px-4 rounded-2xl bg-white/5 border border-white/5 text-center text-xs font-medium text-white/40">
-            Waiting for host to start clue round...
-          </div>
-        )}
+        <RoundReady onStart={() => advancePhase('ACTION')} startLabel="Start clue round" />
       </div>
     );
   }
@@ -323,7 +309,7 @@ export const ChameleonView: React.FC = () => {
               : guessSuccess === false
               ? 'Innocents Win!'
               : 'Chameleon Caught!'
-            : 'Chameleon Escaped!'}
+            : gs.voteTie ? 'Vote tied · Chameleon escapes' : 'Chameleon Escaped!'}
         </h2>
       </div>
 
@@ -338,12 +324,12 @@ export const ChameleonView: React.FC = () => {
           </span>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        {!isSuddenDeathActive && <div className="flex items-center gap-2 text-xs">
           <span className="text-white/40">Secret Word:</span>
           <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-bold">
             {gs.targetWord}
           </span>
-        </div>
+        </div>}
       </div>
 
       {/* Sudden Death / Guess section */}
@@ -376,7 +362,7 @@ export const ChameleonView: React.FC = () => {
       ) : null}
 
       {/* Post game actions */}
-      <div className="w-full flex flex-col gap-2 pt-2">
+      {!isSuddenDeathActive && <div className="w-full flex flex-col gap-2 pt-2">
         {isHost && (
           <ArcadeButton
             color="cyan"
@@ -388,14 +374,15 @@ export const ChameleonView: React.FC = () => {
             Play Another Round
           </ArcadeButton>
         )}
-        <button
+        {isHost && <button
           type="button"
           onClick={resetToLobby}
           className="w-full py-3 rounded-2xl text-xs font-bold text-white/50 hover:text-white/80 transition-colors"
         >
           Return to Lobby
-        </button>
-      </div>
+        </button>}
+        {!isHost && <p role="status" className="text-center text-xs text-white/60">Waiting for the host to continue.</p>}
+      </div>}
     </div>
   );
 };

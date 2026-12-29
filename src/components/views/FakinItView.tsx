@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import confetti from 'canvas-confetti';
-import { CheckCircle, Clock, RotateCcw, Zap, Check } from 'lucide-react';
+import { celebrate } from '../../utils/celebrate';
+import { CheckCircle, Clock, RotateCcw, Check } from 'lucide-react';
 import { useGameStore } from '../../store/gameStore';
 import type { FakinItGameState } from '../../types/game';
 import { ArcadeButton } from '../arcade/ArcadeButton';
 import { SecretRoleShutter } from '../arcade/SecretRoleShutter';
+import { RoundReady } from '../arcade/RoundReady';
 
 export const FakinItView: React.FC = () => {
   const { 
@@ -21,19 +22,17 @@ export const FakinItView: React.FC = () => {
   const [countdownNum, setCountdownNum] = useState<number | string>(3);
   const [discussionTimer, setDiscussionTimer] = useState<number>(45);
 
-  if (!room || !room.gameState) return null;
-
-  const gs = room.gameState as FakinItGameState;
+  const gs = room?.gameState as FakinItGameState | undefined;
   const activePerspectiveId = devPerspectiveId || localPlayer.id;
-  const isFaker = activePerspectiveId === gs.fakerId;
+  const isFaker = activePerspectiveId === gs?.fakerId;
   const isHost = localPlayer.isHost;
 
-  const activePlayers = room.players.filter((p) => !p.isAFK && p.isConnected);
-  const myVote = gs.votes?.[activePerspectiveId];
+  const activePlayers = room?.players.filter((p) => room.roundPlayerIds?.includes(p.id)) || [];
+  const myVote = gs?.votes?.[activePerspectiveId];
 
   // 3-2-1 Countdown listener
   useEffect(() => {
-    if (room.phase === 'ACTION' && gs.countdownEndAt) {
+    if (room?.phase === 'ACTION' && gs?.countdownEndAt) {
       const timer = setInterval(() => {
         const remainingMs = gs.countdownEndAt! - Date.now();
         if (remainingMs > 2000) {
@@ -52,11 +51,11 @@ export const FakinItView: React.FC = () => {
       }, 250);
       return () => clearInterval(timer);
     }
-  }, [room.phase, gs.countdownEndAt, isHost]);
+  }, [room?.phase, gs?.countdownEndAt, isHost, advancePhase]);
 
   // 45s Discussion Timer
   useEffect(() => {
-    if (room.phase === 'DISCUSSION' && room.timerEndAt) {
+    if (room?.phase === 'DISCUSSION' && room.timerEndAt) {
       const interval = setInterval(() => {
         const remaining = Math.max(0, Math.ceil((room.timerEndAt! - Date.now()) / 1000));
         setDiscussionTimer(remaining);
@@ -67,18 +66,20 @@ export const FakinItView: React.FC = () => {
       }, 500);
       return () => clearInterval(interval);
     }
-  }, [room.phase, room.timerEndAt, isHost]);
+  }, [room?.phase, room?.timerEndAt, isHost, advancePhase]);
 
   // Trigger confetti on reveal
   useEffect(() => {
-    if (room.phase === 'REVEAL') {
-      confetti({
+    if (room?.phase === 'REVEAL') {
+      celebrate({
         particleCount: 50,
         spread: 60,
         origin: { y: 0.6 },
       });
     }
-  }, [room.phase]);
+  }, [room?.phase]);
+
+  if (!room || !gs) return null;
 
   // 1. DEAL PHASE: Secret Prompt vs Faker Directive
   if (room.phase === 'DEAL') {
@@ -126,23 +127,7 @@ export const FakinItView: React.FC = () => {
           </SecretRoleShutter>
         </div>
 
-        {/* Host Trigger Countdown Button */}
-        {isHost ? (
-          <ArcadeButton
-            color="red"
-            size="lg"
-            fullWidth
-            soundType="coin"
-            onClick={() => dispatchIntent('FAKIN_IT_TRIGGER_COUNTDOWN')}
-            icon={<Zap className="w-4 h-4" />}
-          >
-            Start 3-2-1 Countdown
-          </ArcadeButton>
-        ) : (
-          <div className="py-3.5 px-4 rounded-2xl bg-white/5 border border-white/5 text-center text-xs font-medium text-white/40">
-            Waiting for host to trigger countdown...
-          </div>
-        )}
+        <RoundReady onStart={() => dispatchIntent('FAKIN_IT_TRIGGER_COUNTDOWN')} startLabel="Start countdown" />
       </div>
     );
   }
@@ -150,7 +135,7 @@ export const FakinItView: React.FC = () => {
   // 2. ACTION PHASE: Synchronized Countdown
   if (room.phase === 'ACTION') {
     return (
-      <div className="fixed inset-0 z-50 bg-[#0B0B10] flex flex-col items-center justify-center p-6 text-center select-none overflow-hidden">
+      <div className="absolute inset-0 z-50 bg-[#0B0B10] flex flex-col items-center justify-center p-6 text-center select-none overflow-hidden">
         <motion.div
           key={String(countdownNum)}
           initial={{ scale: 0.6, opacity: 0 }}
@@ -305,7 +290,7 @@ export const FakinItView: React.FC = () => {
     <div className="w-full h-full flex flex-col justify-between gap-3 p-4 select-none overflow-y-auto no-scrollbar">
       <div className="text-center">
         <h2 className="text-2xl font-black text-white tracking-tight">
-          {fakerCaught ? 'The Faker was Caught!' : 'The Faker Escaped!'}
+          {fakerCaught ? 'The Faker was Caught!' : gs.voteTie ? 'Vote tied · Faker escapes' : 'The Faker Escaped!'}
         </h2>
       </div>
 
@@ -348,13 +333,14 @@ export const FakinItView: React.FC = () => {
             Play Next Action
           </ArcadeButton>
         )}
-        <button
+        {isHost && <button
           type="button"
           onClick={resetToLobby}
           className="w-full py-3 rounded-2xl text-xs font-bold text-white/50 hover:text-white/80 transition-colors"
         >
           Return to Lobby
-        </button>
+        </button>}
+        {!isHost && <p role="status" className="text-center text-xs text-white/60">Waiting for the host to continue.</p>}
       </div>
     </div>
   );

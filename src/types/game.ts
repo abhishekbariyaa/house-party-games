@@ -32,6 +32,7 @@ export interface ChameleonGameState {
   chameleonGuess?: string | null;
   chameleonGuessSuccess?: boolean | null;
   escapeWon?: boolean;
+  voteTie?: boolean;
   roundScores?: Record<string, number>;
 }
 
@@ -53,6 +54,7 @@ export interface FakinItGameState {
   countdownEndAt: number | null;
   votes: Record<string, string>; // voterId -> suspectPlayerId
   fakerCaught?: boolean;
+  voteTie?: boolean;
   roundScores?: Record<string, number>;
 }
 
@@ -78,6 +80,10 @@ export interface HotTakesGameState {
 
 export interface RoomState {
   roomCode: string;
+  plannedGame?: GameType;
+  roundPlayerIds?: string[];
+  roundReadyIds?: string[];
+  pausedAt?: number | null;
   players: Player[];
   activeGame: GameType;
   phase: RoomPhase;
@@ -90,6 +96,8 @@ export interface RoomState {
 export interface PlayerIntentPayload {
   playerId: string;
   action: 
+    | 'JOIN_ROOM'
+    | 'MARK_READY'
     | 'SUBMIT_VOTE' 
     | 'LOCK_DIAL' 
     | 'ADD_CUSTOM_NOUN' 

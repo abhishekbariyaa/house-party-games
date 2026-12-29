@@ -1,14 +1,18 @@
-import React, { useEffect } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { useGameStore } from './store/gameStore';
-import { HomeView } from './components/views/HomeView';
-import { GameDetailView } from './components/views/GameDetailView';
+import { HomeView, PartyMark } from './components/views/HomeView';
 import { SetupView } from './components/views/SetupView';
 import { LobbyView } from './components/views/LobbyView';
-import { ChameleonView } from './components/views/ChameleonView';
-import { WavelengthView } from './components/views/WavelengthView';
-import { FakinItView } from './components/views/FakinItView';
-import { HotTakesView } from './components/views/HotTakesView';
-import { ReceiptView } from './components/views/ReceiptView';
+import { PhaseGuide } from './components/arcade/PhaseGuide';
+import { LeaveRoomButton } from './components/arcade/LeaveRoomButton';
+import { roundPauseReason } from './utils/gameRules';
+
+const GameDetailView = lazy(() => import('./components/views/GameDetailView').then((m) => ({ default: m.GameDetailView })));
+const ChameleonView = lazy(() => import('./components/views/ChameleonView').then((m) => ({ default: m.ChameleonView })));
+const WavelengthView = lazy(() => import('./components/views/WavelengthView').then((m) => ({ default: m.WavelengthView })));
+const FakinItView = lazy(() => import('./components/views/FakinItView').then((m) => ({ default: m.FakinItView })));
+const HotTakesView = lazy(() => import('./components/views/HotTakesView').then((m) => ({ default: m.HotTakesView })));
+const ReceiptView = lazy(() => import('./components/views/ReceiptView').then((m) => ({ default: m.ReceiptView })));
 
 const InGameStatusBar: React.FC = () => {
   const { room, localPlayer } = useGameStore();
@@ -17,24 +21,46 @@ const InGameStatusBar: React.FC = () => {
   const totalScore = localPlayer.score;
 
   return (
-    <div
-      className="w-full px-4 py-2.5 flex items-center justify-between shrink-0"
-      style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}
+    <header
+      className="w-full px-4 py-2.5 flex items-center justify-between shrink-0 border-b border-white/[0.07] bg-[#14141E]/60 backdrop-blur-md z-20"
     >
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2.5">
         <div
-          className="w-6 h-6 rounded-lg flex items-center justify-center text-sm"
-          style={{ background: localPlayer.color + '30', border: `1.5px solid ${localPlayer.color}` }}
+          className="w-7 h-7 rounded-xl flex items-center justify-center text-sm shadow-sm transition-transform"
+          style={{
+            background: localPlayer.color + '25',
+            border: `1.5px solid ${localPlayer.color}`,
+            boxShadow: `0 0 12px ${localPlayer.color}30`
+          }}
         >
           {localPlayer.avatar}
         </div>
-        <span className="text-xs font-bold text-white">{localPlayer.name}</span>
+        <div className="flex flex-col">
+          <span className="text-xs font-extrabold text-white tracking-tight leading-none uppercase">
+            {localPlayer.name}
+          </span>
+          <span className="text-[10px] text-white/40 font-medium leading-tight mt-0.5">
+            {localPlayer.isHost ? 'Host' : 'Player'} · #{room.roomCode}
+          </span>
+        </div>
       </div>
-      <div className="flex items-center gap-1">
-        <span className="text-sm">🎟️</span>
-        <span className="text-xs font-black text-white">{totalScore}</span>
+
+      {/* Ticket counter pill */}
+      <div className="flex items-center gap-2">
+      <div
+        className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/10 shadow-inner"
+      >
+        <span className="text-xs select-none" aria-hidden>🎟️</span>
+        <span className="text-xs font-black tracking-tight text-amber-300 font-mono">
+          {totalScore}
+        </span>
+        <span className="text-[9px] uppercase font-bold text-white/40 tracking-wider">
+          pts
+        </span>
       </div>
-    </div>
+      <LeaveRoomButton game iconOnly />
+      </div>
+    </header>
   );
 };
 
@@ -50,17 +76,22 @@ const renderGame = (activeGame: string) => {
 };
 
 export const App: React.FC = () => {
-  const { appScreen, room, navigateTo } = useGameStore();
+  const { appScreen, room, navigateTo, devPerspectiveId, hostDisconnected, reconnectRoom, localPlayer, resetToLobby } = useGameStore();
+  const activeGame = room?.activeGame;
+
+  useEffect(() => {
+    if (useGameStore.getState().room) useGameStore.getState().reconnectRoom();
+  }, []);
 
   // Sync screen when room changes externally (guest receives host broadcast)
   useEffect(() => {
-    if (!room) return;
-    if (room.activeGame !== 'LOBBY' && appScreen === 'LOBBY') {
+    if (!activeGame) return;
+    if (activeGame !== 'LOBBY' && appScreen === 'LOBBY') {
       navigateTo('PLAYING');
-    } else if (room.activeGame === 'LOBBY' && appScreen === 'PLAYING') {
+    } else if (activeGame === 'LOBBY' && appScreen === 'PLAYING') {
       navigateTo('LOBBY');
     }
-  }, [room?.activeGame]);
+  }, [activeGame, appScreen, navigateTo]);
 
   const renderScreen = () => {
     switch (appScreen) {
@@ -70,12 +101,29 @@ export const App: React.FC = () => {
       case 'LOBBY':       return <LobbyView />;
       case 'PLAYING':
         if (!room) { navigateTo('HOME'); return null; }
+        const pauseReason = roundPauseReason(room);
         return (
           <>
             <InGameStatusBar />
-            <div className="flex-1 w-full overflow-hidden">
-              {renderGame(room.activeGame)}
+            {!pauseReason && room.activeGame !== 'RECEIPT' && !room.roundPlayerIds?.includes(localPlayer.id) ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+                <h1 className="text-2xl font-black text-white">Watching this round</h1>
+                <p role="status" className="text-sm text-white/75">You can join when the host starts the next round.</p>
+              </div>
+            ) : pauseReason ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+                <h1 className="text-2xl font-black text-white">Round paused</h1>
+                <p role="status" className="text-sm leading-relaxed text-white/75">{pauseReason}</p>
+                {localPlayer.isHost && <button type="button" onClick={resetToLobby} className="min-h-11 rounded-xl bg-indigo-600 px-5 font-bold text-white">Return to lobby</button>}
+              </div>
+            ) : <>
+            <PhaseGuide room={room} player={room.players.find((p) => p.id === devPerspectiveId) || localPlayer} />
+            <div className="party-game-stage relative min-h-0 w-full flex-1 overflow-y-auto">
+              <React.Fragment key={`${room.activeGame}-${room.roundNumber}-${devPerspectiveId || ''}`}>
+                {renderGame(room.activeGame)}
+              </React.Fragment>
             </div>
+            </>}
           </>
         );
       default:
@@ -85,15 +133,33 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className="w-full h-[100dvh] flex items-center justify-center overflow-hidden"
-      style={{ background: '#0B0B10' }}
+      className="w-full h-[100dvh] flex items-center justify-center overflow-hidden relative"
     >
       <main
-        className="w-full max-w-[430px] h-[100dvh] flex flex-col overflow-hidden select-none relative"
-        style={{ background: '#0B0B10' }}
+        className={`party-app-shell ${appScreen === 'HOME' ? 'party-home-shell' : appScreen === 'PLAYING' ? 'party-play-shell' : appScreen === 'GAME_DETAIL' ? 'party-paper-shell party-detail-shell' : appScreen === 'SETUP' ? 'party-paper-shell party-setup-shell' : 'party-paper-shell party-lobby-shell'}`}
         aria-label="HouseParty Arcade"
       >
-        {renderScreen()}
+        {appScreen !== 'HOME' && <header className="party-topbar">
+          <div className="party-topbar-inner">
+            <div className="party-brand"><PartyMark /><span>HouseParty</span></div>
+            <span className="party-location">{appScreen === 'GAME_DETAIL' ? 'Game guide' : appScreen === 'SETUP' ? 'Room setup' : appScreen === 'LOBBY' ? `Lobby · ${room?.roomCode || ''}` : `Playing · ${room?.roomCode || ''}`}</span>
+          </div>
+        </header>}
+        <div key={appScreen} className={`party-screen-body ${appScreen === 'PLAYING' ? 'party-play-content' : ''}`}>
+        {hostDisconnected && room && (
+          <div role="alert" className="shrink-0 border-b border-amber-400/30 bg-amber-950 px-4 py-3 text-sm text-amber-100">
+            <p className="font-bold">Host disconnected</p>
+            <p className="mt-1 text-xs">The game will resume when the host reconnects.</p>
+            <div className="mt-2 flex gap-3 text-xs font-bold">
+              <button type="button" onClick={reconnectRoom} className="min-h-11 rounded-lg bg-amber-200 px-3 text-amber-950">Reconnect</button>
+              <LeaveRoomButton />
+            </div>
+          </div>
+        )}
+        <Suspense fallback={<div role="status" className="flex flex-1 items-center justify-center text-sm">Loading game…</div>}>
+          {renderScreen()}
+        </Suspense>
+        </div>
       </main>
     </div>
   );

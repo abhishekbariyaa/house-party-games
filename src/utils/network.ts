@@ -28,6 +28,9 @@ export const supabaseClient: SupabaseClient | null = hasSupabaseConfig
 class ArcadeNetworkManager {
   private channel: RealtimeChannel | null = null;
   private localChannel: BroadcastChannel | null = null;
+  private localPlayer: Player | null = null;
+  private localPresences = new Map<string, Partial<Player>>();
+  private removePageListeners: (() => void) | null = null;
   private onStateSyncCallback: ((state: RoomState) => void) | null = null;
   private onIntentCallback: ((intent: PlayerIntentPayload) => void) | null = null;
   private onPresenceCallback: ((players: Partial<Player>[]) => void) | null = null;
@@ -39,27 +42,22 @@ class ArcadeNetworkManager {
     player: Player,
     onStateSync: (state: RoomState) => void,
     onIntent: (intent: PlayerIntentPayload) => void,
-    onPresenceChange?: (players: Partial<Player>[]) => void
+    onPresenceChange?: (players: Partial<Player>[]) => void,
+    onReady?: () => void
   ) {
     this.leaveRoom();
 
     const normalizedCode = roomCode.toUpperCase().trim();
     this.onStateSyncCallback = onStateSync;
     this.onIntentCallback = onIntent;
-    if (onPresenceChange) this.onPresenceCallback = onPresenceChange;
+    this.onPresenceCallback = onPresenceChange || null;
 
     if (hasSupabaseConfig && supabaseClient) {
-      // 1. Initial hydration from Postgres Database (rooms table)
-      this.fetchRoomFromDatabase(normalizedCode).then((dbState) => {
-        if (dbState && this.onStateSyncCallback) {
-          this.onStateSyncCallback(dbState);
-        }
-      });
-
-      // 2. Realtime WebSocket channel setup
-      this.initSupabaseChannel(normalizedCode, player);
+      // The host supplies the current state after the channel is subscribed.
+      this.initSupabaseChannel(normalizedCode, player, onReady);
     } else {
       this.initLocalBroadcastChannel(normalizedCode, player);
+      onReady?.();
     }
   }
 
@@ -100,7 +98,7 @@ class ArcadeNetworkManager {
   }
 
   // Supabase Realtime implementation (Postgres changes + Broadcast + Presence)
-  private initSupabaseChannel(roomCode: string, player: Player) {
+  private initSupabaseChannel(roomCode: string, player: Player, onReady?: () => void) {
     if (!supabaseClient) return;
 
     try {
@@ -165,6 +163,7 @@ class ArcadeNetworkManager {
               isHost: player.isHost,
               isAFK: player.isAFK,
             });
+            onReady?.();
           }
         });
     } catch (err) {
@@ -179,10 +178,29 @@ class ArcadeNetworkManager {
     this.isLocalOnly = true;
     const channelName = `houseparty-arcade-${roomCode}`;
     this.localChannel = new BroadcastChannel(channelName);
+    this.localPlayer = player;
+    this.localPresences = new Map([[player.id, player]]);
+    const onPageHide = () => this.localChannel?.postMessage({ type: 'PRESENCE_LEAVE', payload: { id: player.id } });
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) this.localChannel?.postMessage({ type: 'PRESENCE_PING', payload: player });
+    };
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+    this.removePageListeners = () => {
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
+    };
 
     this.localChannel.onmessage = (event) => {
       const { type, payload } = event.data || {};
-      if (type === 'STATE_SYNC' && payload && this.onStateSyncCallback) {
+      if ((type === 'PRESENCE_PING' || type === 'PRESENCE_PONG') && payload?.id) {
+        this.localPresences.set(payload.id, payload);
+        if (type === 'PRESENCE_PING') this.localChannel?.postMessage({ type: 'PRESENCE_PONG', payload: player });
+        this.onPresenceCallback?.([...this.localPresences.values()]);
+      } else if (type === 'PRESENCE_LEAVE' && payload?.id) {
+        this.localPresences.delete(payload.id);
+        this.onPresenceCallback?.([...this.localPresences.values()]);
+      } else if (type === 'STATE_SYNC' && payload && this.onStateSyncCallback) {
         this.onStateSyncCallback(payload as RoomState);
       } else if (type === 'PLAYER_INTENT' && payload && this.onIntentCallback) {
         this.onIntentCallback(payload as PlayerIntentPayload);
@@ -233,13 +251,18 @@ class ArcadeNetworkManager {
   }
 
   public leaveRoom() {
+    this.removePageListeners?.();
+    this.removePageListeners = null;
     if (this.channel) {
       this.channel.unsubscribe();
       this.channel = null;
     }
     if (this.localChannel) {
+      if (this.localPlayer) this.localChannel.postMessage({ type: 'PRESENCE_LEAVE', payload: { id: this.localPlayer.id } });
       this.localChannel.close();
       this.localChannel = null;
+      this.localPlayer = null;
+      this.localPresences.clear();
     }
   }
 }

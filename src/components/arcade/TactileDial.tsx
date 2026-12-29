@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import { soundFX } from '../../utils/audio';
 
 interface TactileDialProps {
@@ -22,17 +22,8 @@ export const TactileDial: React.FC<TactileDialProps> = ({
   targetValue = 50,
   revealedGuesses = [],
 }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [isDragging, setIsDragging] = useState(false);
-  const lastNotchRef = useRef(Math.round(value / 5));
-
-  const updateFromPointer = (clientX: number) => {
-    if (!containerRef.current || disabled) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const rawRatio = (clientX - rect.left) / rect.width;
-    const clampedRatio = Math.max(0, Math.min(1, rawRatio));
-    const nextVal = Math.round(clampedRatio * 100);
-
+  const lastNotchRef = useRef(Math.round(value / 2));
+  const updateValue = (nextVal: number) => {
     const currentNotch = Math.round(nextVal / 2);
     if (currentNotch !== lastNotchRef.current) {
       lastNotchRef.current = currentNotch;
@@ -40,25 +31,6 @@ export const TactileDial: React.FC<TactileDialProps> = ({
     }
 
     onChange?.(nextVal);
-  };
-
-  const handlePointerDown = (e: React.PointerEvent) => {
-    if (disabled) return;
-    setIsDragging(true);
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-    updateFromPointer(e.clientX);
-  };
-
-  const handlePointerMove = (e: React.PointerEvent) => {
-    if (!isDragging || disabled) return;
-    updateFromPointer(e.clientX);
-  };
-
-  const handlePointerUp = (e: React.PointerEvent) => {
-    if (isDragging) {
-      setIsDragging(false);
-      (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
-    }
   };
 
   // Generate tick markers
@@ -81,17 +53,24 @@ export const TactileDial: React.FC<TactileDialProps> = ({
 
       {/* Tuner Chassis & Rail */}
       <div
-        ref={containerRef}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
         className={`
-          relative w-full h-24 rounded-2xl bg-[#0F0F17] border border-white/10
-          p-2 flex flex-col justify-between overflow-hidden shadow-inner
+          party-instrument relative w-full h-24 rounded-2xl bg-[#0F0F17] border border-white/10
+          p-2 flex flex-col justify-between overflow-hidden shadow-inner focus-within:ring-2 focus-within:ring-indigo-400
           ${disabled ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}
         `}
       >
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={value}
+          disabled={disabled}
+          onChange={(e) => updateValue(Number(e.target.value))}
+          aria-label={`Spectrum from ${minLabel} to ${maxLabel}`}
+          aria-valuetext={`${value} percent`}
+          className="absolute inset-0 z-10 h-full w-full cursor-grab opacity-0 touch-none disabled:pointer-events-none"
+        />
         {/* Revealed Target Bullseye (Target Zone) */}
         {showBullseye && (
           <div

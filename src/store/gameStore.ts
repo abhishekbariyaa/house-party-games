@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import type { 
   GameType, 
   Player, 
@@ -15,8 +15,24 @@ import type {
 import promptsData from '../data/prompts.json';
 import { soundFX } from '../utils/audio';
 import { networkManager } from '../utils/network';
+import { GAME_LIMITS, roundPauseReason, uniqueMostVoted, updateRoundPause } from '../utils/gameRules';
 
 export type AppScreen = 'HOME' | 'GAME_DETAIL' | 'SETUP' | 'LOBBY' | 'PLAYING';
+
+// Each tab needs its own player identity, including when local storage is shared.
+function getTabPlayerId(): string {
+  try {
+    const existing = sessionStorage.getItem('houseparty-player-id');
+    if (existing) return existing;
+    const id = 'player-' + Math.random().toString(36).substring(2, 12);
+    sessionStorage.setItem('houseparty-player-id', id);
+    return id;
+  } catch {
+    return 'player-' + Math.random().toString(36).substring(2, 12);
+  }
+}
+
+const tabPlayerId = getTabPlayerId();
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -32,6 +48,9 @@ interface GameStore {
   appScreen: AppScreen;
   selectedGameType: GameType | null;
   setupMode: 'CREATE' | 'JOIN';
+  joinError: string | null;
+  lastJoinCode: string;
+  hostDisconnected: boolean;
   navigateTo: (screen: AppScreen) => void;
   selectGameForDetail: (game: GameType) => void;
   setSetupMode: (mode: 'CREATE' | 'JOIN') => void;
@@ -55,6 +74,9 @@ interface GameStore {
   createRoom: (hostName: string, avatar?: string, color?: string) => void;
   joinRoom: (roomCode: string, guestName: string, avatar?: string, color?: string) => void;
   leaveRoom: () => void;
+  reconnectRoom: () => void;
+  reconcilePresence: (players: Partial<Player>[]) => void;
+  checkHostPresence: (players: Partial<Player>[]) => void;
   
   // Dev Mode Sandbox
   toggleDevSim: () => void;
@@ -74,7 +96,7 @@ interface GameStore {
   toggleAFK: (playerId?: string) => void;
   cashOutReceipt: () => void;
   resetToLobby: () => void;
-  calculateScores: () => void;
+  calculateScores: (updatedRoom?: RoomState) => void;
 }
 
 export const useGameStore = create<GameStore>()(
@@ -84,6 +106,9 @@ export const useGameStore = create<GameStore>()(
       appScreen: 'HOME' as AppScreen,
       selectedGameType: null as GameType | null,
       setupMode: 'CREATE' as 'CREATE' | 'JOIN',
+      joinError: null,
+      lastJoinCode: '',
+      hostDisconnected: false,
 
       navigateTo: (screen) => set({ appScreen: screen }),
 
@@ -93,11 +118,11 @@ export const useGameStore = create<GameStore>()(
 
       goHome: () => {
         networkManager.leaveRoom();
-        set({ appScreen: 'HOME', room: null, selectedGameType: null, devPerspectiveId: null, isDevSimActive: false });
+        set({ appScreen: 'HOME', room: null, selectedGameType: null, devPerspectiveId: null, isDevSimActive: false, hostDisconnected: false });
       },
 
       localPlayer: {
-        id: 'player-' + Math.random().toString(36).substring(2, 9),
+        id: tabPlayerId,
         name: 'PLAYER 1',
         avatar: '👾',
         color: '#00F0FF',
@@ -149,6 +174,7 @@ export const useGameStore = create<GameStore>()(
 
         const initialRoom: RoomState = {
           roomCode,
+          plannedGame: get().selectedGameType || undefined,
           players: [hostPlayer],
           activeGame: 'LOBBY',
           phase: 'LOBBY',
@@ -173,18 +199,8 @@ export const useGameStore = create<GameStore>()(
           hostPlayer,
           (state) => get().syncRoomState(state),
           (intent) => get().handleIncomingIntent(intent),
-          (presences) => {
-            // Host reconciles presence
-            const currentRoom = get().room;
-            if (!currentRoom || !get().localPlayer.isHost) return;
-            const updated = currentRoom.players.map((p) => {
-              const stillPresent = presences.some((pr) => pr.id === p.id);
-              return { ...p, isConnected: p.id === hostPlayer.id || stillPresent };
-            });
-            const newState = { ...currentRoom, players: updated };
-            set({ room: newState });
-            networkManager.broadcastState(newState);
-          }
+          (presences) => get().reconcilePresence(presences),
+          () => { const room = get().room; if (room) networkManager.broadcastState(room); }
         );
 
         networkManager.broadcastState(initialRoom);
@@ -205,6 +221,9 @@ export const useGameStore = create<GameStore>()(
         soundFX.coinChime();
 
         set({
+          joinError: null,
+          hostDisconnected: false,
+          lastJoinCode: normalizedCode,
           localPlayer: guestPlayer,
           room: {
             roomCode: normalizedCode,
@@ -224,20 +243,55 @@ export const useGameStore = create<GameStore>()(
           normalizedCode,
           guestPlayer,
           (state) => get().syncRoomState(state),
-          (intent) => get().handleIncomingIntent(intent)
+          (intent) => get().handleIncomingIntent(intent),
+          (players) => get().checkHostPresence(players),
+          () => networkManager.sendIntent({ playerId: guestPlayer.id, action: 'JOIN_ROOM', data: guestPlayer })
         );
-
-        // Notify host
-        networkManager.sendIntent({
-          playerId: guestPlayer.id,
-          action: 'TOGGLE_AFK', // Ping host to trigger player roster merge
-          data: guestPlayer,
-        });
+        // A room only exists for this guest once the host has acknowledged the join.
+        window.setTimeout(() => {
+          const current = get();
+          if (current.room?.roomCode === normalizedCode && !current.localPlayer.isHost &&
+              !current.room.players.some((p) => p.isHost)) {
+            networkManager.leaveRoom();
+            set({ room: null, appScreen: 'SETUP', setupMode: 'JOIN', joinError: 'Could not find the host. Check the code and connection, then try again.' });
+          }
+        }, 12000);
       },
 
       leaveRoom: () => {
         networkManager.leaveRoom();
         set({ room: null, devPerspectiveId: null, isDevSimActive: false, appScreen: 'HOME' });
+      },
+
+      reconcilePresence: (presences) => {
+        const { room, localPlayer } = get();
+        if (!room || !localPlayer.isHost) return;
+        const updated = updateRoundPause({ ...room, players: room.players.map((p) => ({
+          ...p, isConnected: p.id === localPlayer.id || presences.some((pr) => pr.id === p.id)
+        })) });
+        if (updated.players.every((p, i) => p.isConnected === room.players[i].isConnected)) return;
+        set({ room: updated });
+        networkManager.broadcastState(updated);
+      },
+
+      checkHostPresence: (presences) => {
+        const { room, localPlayer } = get();
+        const host = room?.players.find((p) => p.isHost);
+        if (!host || localPlayer.isHost) return;
+        set({ hostDisconnected: !presences.some((p) => p.id === host.id) });
+      },
+
+      reconnectRoom: () => {
+        const { room, localPlayer } = get();
+        if (!room) return;
+        networkManager.joinRoom(room.roomCode, localPlayer,
+          (state) => get().syncRoomState(state),
+          (intent) => get().handleIncomingIntent(intent),
+          localPlayer.isHost ? (players) => get().reconcilePresence(players) : (players) => get().checkHostPresence(players),
+          () => {
+            if (localPlayer.isHost) networkManager.broadcastState(get().room || room);
+            else networkManager.sendIntent({ playerId: localPlayer.id, action: 'JOIN_ROOM', data: localPlayer });
+          });
       },
 
       toggleDevSim: () => {
@@ -331,7 +385,11 @@ export const useGameStore = create<GameStore>()(
       },
 
       syncRoomState: (newState) => {
-        set({ room: newState });
+        const state = get();
+        if (state.localPlayer.isHost || state.room?.roomCode !== newState.roomCode ||
+            !newState.players.some((p) => p.id === state.localPlayer.id)) return;
+        set({ room: newState, selectedGameType: newState.plannedGame || state.selectedGameType,
+          localPlayer: newState.players.find((p) => p.id === state.localPlayer.id) || state.localPlayer });
       },
 
       handleIncomingIntent: (intent) => {
@@ -340,8 +398,51 @@ export const useGameStore = create<GameStore>()(
 
         let room = { ...state.room };
         const { playerId, action, data } = intent;
+        const sender = room.players.find((p) => p.id === playerId && p.isConnected && (!p.isAFK || action === 'TOGGLE_AFK'));
+        if (action !== 'JOIN_ROOM' && !sender) return;
+        if (room.activeGame !== 'LOBBY' && action !== 'JOIN_ROOM' && !room.roundPlayerIds?.includes(playerId)) return;
+        if (roundPauseReason(room) && action !== 'JOIN_ROOM') return;
+        if (action === 'TOGGLE_AFK' && room.activeGame !== 'LOBBY') return;
+        if (action === 'MARK_READY' && (room.phase !== 'DEAL' || !room.roundPlayerIds?.includes(playerId))) return;
+        if (action.startsWith('HOST_') || action === 'FAKIN_IT_TRIGGER_COUNTDOWN') {
+          if (playerId !== state.localPlayer.id) return;
+        }
+        if (action === 'SUBMIT_VOTE') {
+          if (room.phase !== 'VOTING' || room.gameState?.votes?.[playerId]) return;
+          if (room.activeGame === 'HOT_TAKES') {
+            if (playerId === room.gameState?.speakerId || !['TRUTH', 'BLUFF'].includes(data)) return;
+          } else if (!room.roundPlayerIds?.includes(data)) return;
+        }
+        if (action === 'CHAMELEON_END_SPEAKER_TURN' &&
+            (room.phase !== 'ACTION' || room.gameState?.speakerOrder?.[room.gameState.currentSpeakerIndex] !== playerId)) return;
+        if (action === 'CHAMELEON_GUESS_WORD' &&
+            (room.phase !== 'REVEAL' || !room.gameState?.chameleonCaught || room.gameState?.chameleonGuess ||
+             (playerId !== room.gameState?.chameleonId && !(playerId === state.localPlayer.id && data === 'TIMEOUT_NONE')) ||
+             (data !== 'TIMEOUT_NONE' && !room.gameState.words.includes(data)))) return;
+        if (action === 'WAVELENGTH_SUBMIT_CLUE' &&
+            (room.phase !== 'ACTION' || playerId !== room.gameState?.psychicId || typeof data !== 'string' || !data.trim())) return;
+        if ((action === 'WAVELENGTH_TUNE_VALUE' || action === 'LOCK_DIAL') &&
+            (room.phase !== 'VOTING' || playerId === room.gameState?.psychicId || room.gameState?.lockedGuesses?.[playerId] || !Number.isFinite(Number(data)))) return;
+        if (action === 'FAKIN_IT_TRIGGER_COUNTDOWN' && room.phase !== 'DEAL') return;
+        if (action === 'FAKIN_IT_TRIGGER_COUNTDOWN' && !room.roundPlayerIds?.every((id) => room.roundReadyIds?.includes(id))) return;
 
         switch (action) {
+          case 'MARK_READY': {
+            room.roundReadyIds = [...new Set([...(room.roundReadyIds || []), playerId])];
+            break;
+          }
+          case 'JOIN_ROOM': {
+            if (!data || data.id !== playerId || typeof data.name !== 'string') return;
+            if (!room.players.some((p) => p.id === playerId)) {
+              const maxPlayers = GAME_LIMITS[room.plannedGame || 'LOBBY']?.[1] || 12;
+              if (room.activeGame !== 'LOBBY' || room.players.filter((p) => p.isConnected).length >= maxPlayers) return;
+              room.players = [...room.players, { ...data, isHost: false, isConnected: true, isAFK: false, score: 0,
+                stats: { bluffsWon: 0, correctVotes: 0, timesFooled: 0 } }];
+            } else {
+              room.players = room.players.map((p) => p.id === playerId ? { ...p, isConnected: true } : p);
+            }
+            break;
+          }
           case 'ADD_CUSTOM_NOUN': {
             if (typeof data === 'string' && data.trim()) {
               const cleanNoun = data.trim();
@@ -375,22 +476,8 @@ export const useGameStore = create<GameStore>()(
               const activeVoters = room.players.filter((p) => !p.isAFK && p.isConnected);
               const voteCount = Object.keys(gs.votes).length;
               if (voteCount >= activeVoters.length) {
-                // Tally votes
-                const tally: Record<string, number> = {};
-                Object.values(gs.votes).forEach((targetId) => {
-                  tally[targetId] = (tally[targetId] || 0) + 1;
-                });
-
-                // Find highest vote getter
-                let maxVotes = 0;
-                let mostVotedPlayerId = '';
-                for (const [tId, count] of Object.entries(tally)) {
-                  if (count > maxVotes) {
-                    maxVotes = count;
-                    mostVotedPlayerId = tId;
-                  }
-                }
-
+                const mostVotedPlayerId = uniqueMostVoted(gs.votes);
+                gs.voteTie = mostVotedPlayerId === null;
                 const chameleonCaught = mostVotedPlayerId === gs.chameleonId;
                 gs.chameleonCaught = chameleonCaught;
                 room.gameState = gs;
@@ -403,7 +490,7 @@ export const useGameStore = create<GameStore>()(
                   // Chameleon escaped immediately!
                   gs.escapeWon = true;
                   soundFX.buzzer();
-                  get().calculateScores();
+                  get().calculateScores(room);
                   return;
                 }
               }
@@ -414,23 +501,12 @@ export const useGameStore = create<GameStore>()(
 
               const activeVoters = room.players.filter((p) => !p.isAFK && p.isConnected);
               if (Object.keys(gs.votes).length >= activeVoters.length) {
-                // Tally
-                const tally: Record<string, number> = {};
-                Object.values(gs.votes).forEach((targetId) => {
-                  tally[targetId] = (tally[targetId] || 0) + 1;
-                });
-                let maxVotes = 0;
-                let mostVotedPlayerId = '';
-                for (const [tId, count] of Object.entries(tally)) {
-                  if (count > maxVotes) {
-                    maxVotes = count;
-                    mostVotedPlayerId = tId;
-                  }
-                }
+                const mostVotedPlayerId = uniqueMostVoted(gs.votes);
+                gs.voteTie = mostVotedPlayerId === null;
                 gs.fakerCaught = mostVotedPlayerId === gs.fakerId;
                 room.gameState = gs;
                 room.phase = 'REVEAL';
-                get().calculateScores();
+                get().calculateScores(room);
                 return;
               }
             } else if (room.activeGame === 'HOT_TAKES' && room.gameState) {
@@ -442,7 +518,7 @@ export const useGameStore = create<GameStore>()(
               const voters = room.players.filter((p) => !p.isAFK && p.isConnected && p.id !== gs.speakerId);
               if (Object.keys(gs.votes).length >= voters.length) {
                 room.phase = 'REVEAL';
-                get().calculateScores();
+                get().calculateScores(room);
                 return;
               }
             }
@@ -473,7 +549,7 @@ export const useGameStore = create<GameStore>()(
               gs.chameleonGuessSuccess = guessedWord.toLowerCase().trim() === gs.targetWord.toLowerCase().trim();
               room.gameState = gs;
               room.timerEndAt = null;
-              get().calculateScores();
+              get().calculateScores(room);
               return;
             }
             break;
@@ -515,7 +591,7 @@ export const useGameStore = create<GameStore>()(
               if (lockedCount >= guessers.length) {
                 room.phase = 'REVEAL';
                 room.timerEndAt = null;
-                get().calculateScores();
+                get().calculateScores(room);
                 return;
               }
             }
@@ -559,12 +635,8 @@ export const useGameStore = create<GameStore>()(
           }
 
           case 'HOST_ADVANCE_PHASE': {
-            room.phase = data as RoomPhase;
-            if (data === 'REVEAL') {
-              get().calculateScores();
-              return;
-            }
-            break;
+            get().advancePhase(data as RoomPhase);
+            return;
           }
 
           case 'HOST_SET_GAME': {
@@ -580,6 +652,7 @@ export const useGameStore = create<GameStore>()(
           }
         }
 
+        room = updateRoundPause(room);
         set({ room });
         networkManager.broadcastState(room);
       },
@@ -589,7 +662,8 @@ export const useGameStore = create<GameStore>()(
         if (!state.localPlayer.isHost || !state.room) return;
 
         const currentPlayers = state.room.players.filter((p) => !p.isAFK && p.isConnected);
-        if (currentPlayers.length === 0) return;
+        const limits = GAME_LIMITS[gameType];
+        if (!limits || currentPlayers.length < limits[0] || currentPlayers.length > limits[1]) return;
 
         soundFX.victoryFanfare();
 
@@ -689,6 +763,9 @@ export const useGameStore = create<GameStore>()(
           activeGame: gameType,
           phase: initialPhase,
           roundNumber: state.room.roundNumber + 1,
+          roundPlayerIds: currentPlayers.map((p) => p.id),
+          roundReadyIds: [],
+          pausedAt: null,
           timerEndAt,
           gameState: initialGameState,
         };
@@ -700,14 +777,23 @@ export const useGameStore = create<GameStore>()(
       advancePhase: (nextPhase) => {
         const state = get();
         if (!state.localPlayer.isHost || !state.room) return;
+        if (roundPauseReason(state.room)) return;
+        const transitions: Partial<Record<GameType, Partial<Record<RoomPhase, RoomPhase>>>> = {
+          CHAMELEON: { DEAL: 'ACTION' },
+          FAKIN_IT: { ACTION: 'DISCUSSION', DISCUSSION: 'VOTING' },
+          HOT_TAKES: { DEAL: 'ACTION', ACTION: 'VOTING' },
+          WAVELENGTH: { VOTING: 'REVEAL' },
+        };
+        if (transitions[state.room.activeGame]?.[state.room.phase] !== nextPhase) return;
+        if (state.room.phase === 'DEAL' && !state.room.roundPlayerIds?.every((id) => state.room!.roundReadyIds?.includes(id))) return;
 
         let timerEndAt = state.room.timerEndAt;
         if (nextPhase === 'DISCUSSION') {
           timerEndAt = Date.now() + 45000;
         } else if (nextPhase === 'ACTION' && state.room.activeGame === 'HOT_TAKES') {
           timerEndAt = Date.now() + 45000;
-        } else if (nextPhase === 'VOTING') {
-          timerEndAt = Date.now() + 30000;
+        } else if (nextPhase === 'VOTING' || nextPhase === 'REVEAL') {
+          timerEndAt = null;
         }
 
         const updatedRoom = {
@@ -717,7 +803,7 @@ export const useGameStore = create<GameStore>()(
         };
 
         if (nextPhase === 'REVEAL') {
-          get().calculateScores();
+          get().calculateScores(updatedRoom);
           return;
         }
 
@@ -774,6 +860,9 @@ export const useGameStore = create<GameStore>()(
           activeGame: 'LOBBY' as GameType,
           phase: 'LOBBY' as RoomPhase,
           gameState: null,
+          roundPlayerIds: [],
+          roundReadyIds: [],
+          pausedAt: null,
           timerEndAt: null,
         };
 
@@ -781,11 +870,12 @@ export const useGameStore = create<GameStore>()(
         networkManager.broadcastState(updatedRoom);
       },
 
-      calculateScores: () => {
+      calculateScores: (updatedRoom) => {
         const state = get();
         if (!state.room || !state.localPlayer.isHost) return;
 
-        const room = { ...state.room };
+        const room = { ...(updatedRoom || state.room) };
+        if (room.gameState?.roundScores) return;
         const { activeGame, gameState } = room;
         const roundScores: Record<string, number> = {};
 
@@ -803,7 +893,7 @@ export const useGameStore = create<GameStore>()(
           } else {
             // Innocents win
             room.players.forEach((p) => {
-              if (p.id !== gs.chameleonId && !p.isAFK) {
+              if (p.id !== gs.chameleonId && room.roundPlayerIds?.includes(p.id)) {
                 roundScores[p.id] = 100;
               }
             });
@@ -811,6 +901,7 @@ export const useGameStore = create<GameStore>()(
 
           // Update player stats
           room.players = room.players.map((p) => {
+            if (!room.roundPlayerIds?.includes(p.id)) return p;
             const addPts = roundScores[p.id] || 0;
             const isChameleon = p.id === gs.chameleonId;
             const wonBluff = isChameleon && (!chameleonCaught || guessSuccess === true);
@@ -838,8 +929,8 @@ export const useGameStore = create<GameStore>()(
 
           // Score each guesser
           room.players.forEach((p) => {
-            if (p.id !== gs.psychicId && !p.isAFK) {
-              const guess = gs.guesses[p.id] ?? 50;
+            if (p.id !== gs.psychicId && room.roundPlayerIds?.includes(p.id) && gs.lockedGuesses[p.id]) {
+              const guess = gs.guesses[p.id];
               const diff = Math.abs(guess - target);
               totalDiff += diff;
               guessCount++;
@@ -855,11 +946,12 @@ export const useGameStore = create<GameStore>()(
 
           // Operator bonus if room average within ±12
           const avgDiff = guessCount > 0 ? totalDiff / guessCount : 999;
-          if (avgDiff <= 12) {
+          if (guessCount === (room.roundPlayerIds?.length || 0) - 1 && avgDiff <= 12) {
             roundScores[gs.psychicId] = 200;
           }
 
           room.players = room.players.map((p) => {
+            if (!room.roundPlayerIds?.includes(p.id)) return p;
             const addPts = roundScores[p.id] || 0;
             return {
               ...p,
@@ -879,7 +971,7 @@ export const useGameStore = create<GameStore>()(
 
           if (fakerCaught) {
             room.players.forEach((p) => {
-              if (p.id !== gs.fakerId && !p.isAFK) {
+              if (p.id !== gs.fakerId && room.roundPlayerIds?.includes(p.id)) {
                 roundScores[p.id] = 100;
               }
             });
@@ -888,6 +980,7 @@ export const useGameStore = create<GameStore>()(
           }
 
           room.players = room.players.map((p) => {
+            if (!room.roundPlayerIds?.includes(p.id)) return p;
             const addPts = roundScores[p.id] || 0;
             const isFaker = p.id === gs.fakerId;
             const wonBluff = isFaker && !fakerCaught;
@@ -914,7 +1007,7 @@ export const useGameStore = create<GameStore>()(
 
           let fooledCount = 0;
           room.players.forEach((p) => {
-            if (p.id !== gs.speakerId && !p.isAFK) {
+            if (p.id !== gs.speakerId && room.roundPlayerIds?.includes(p.id)) {
               const vote = gs.votes[p.id];
               if (vote === correctDirectiveGuess) {
                 roundScores[p.id] = 100;
@@ -930,6 +1023,7 @@ export const useGameStore = create<GameStore>()(
           gs.speakerPoints = speakerPts;
 
           room.players = room.players.map((p) => {
+            if (!room.roundPlayerIds?.includes(p.id)) return p;
             const addPts = roundScores[p.id] || 0;
             const isSpeaker = p.id === gs.speakerId;
             const wonBluff = isSpeaker && fooledCount > 0;
@@ -953,12 +1047,21 @@ export const useGameStore = create<GameStore>()(
 
         soundFX.victoryFanfare();
         room.phase = 'REVEAL';
-        set({ room });
+        set({ room, localPlayer: room.players.find((p) => p.id === state.localPlayer.id) || state.localPlayer });
         networkManager.broadcastState(room);
       },
     }),
     {
       name: 'houseparty-arcade-store',
+      storage: createJSONStorage(() => sessionStorage),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<GameStore> | undefined;
+        if (!saved) return current;
+        if (saved.localPlayer?.id !== tabPlayerId) {
+          return { ...current, soundEnabled: saved.soundEnabled ?? true, hapticsEnabled: saved.hapticsEnabled ?? true };
+        }
+        return { ...current, ...saved };
+      },
       partialize: (state) => ({
         localPlayer: state.localPlayer,
         room: state.room,

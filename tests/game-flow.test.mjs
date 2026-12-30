@@ -8,7 +8,7 @@ globalThis.sessionStorage = {
   setItem: (key, value) => storage.set(key, value),
   removeItem: (key) => storage.delete(key),
 };
-const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, ws: false },
+const server = await createServer({ configFile: false, envDir: false, server: { middlewareMode: true, hmr: false, ws: false },
   optimizeDeps: { noDiscovery: true, include: [] }, appType: 'custom' });
 const { useGameStore: store } = await server.ssrLoadModule('/src/store/gameStore.ts');
 const { networkManager } = await server.ssrLoadModule('/src/utils/network.ts');

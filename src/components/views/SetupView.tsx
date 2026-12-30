@@ -15,15 +15,20 @@ export function SetupView() {
   const [avatar, setAvatar] = useState(localPlayer.avatar || '👾');
   const [color, setColor] = useState(localPlayer.color || COLORS[0]);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const gameName = selectedGameType && selectedGameType in GAME_ART ? GAME_ART[selectedGameType as PartyGame].name : 'Game';
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError('');
     if (!name.trim()) { setError('Enter your name to continue.'); return; }
     if (!creating && code.trim().length !== 4) { setError('Room code must be 4 characters.'); return; }
-    if (creating) createRoom(name.trim(), avatar, color);
-    else joinRoom(code.trim().toUpperCase(), name.trim(), avatar, color);
+    setSubmitting(true);
+    try {
+      if (creating) await createRoom(name.trim(), avatar, color);
+      else await joinRoom(code.trim().toUpperCase(), name.trim(), avatar, color);
+    } finally { setSubmitting(false); }
   };
 
   return <div className="party-setup">
@@ -61,9 +66,9 @@ export function SetupView() {
         <span>{creating ? 'Host' : 'Player'}</span>
       </aside>
       <div className="party-form-footer">
-        {(error || (!creating && joinError)) && <p role="alert" className="party-copy-error">{error || joinError}</p>}
-        <button type="submit" id="setup-submit-btn" className="paper-button ink-button">
-          {creating ? 'Create room' : 'Join room'} <ArrowRight size={17} />
+        {(error || joinError) && <p role="alert" className="party-copy-error">{error || joinError}</p>}
+        <button type="submit" id="setup-submit-btn" className="paper-button ink-button" disabled={submitting}>
+          {submitting ? 'Connecting…' : creating ? 'Create room' : 'Join room'} <ArrowRight size={17} />
         </button>
       </div>
     </form>

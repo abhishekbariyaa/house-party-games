@@ -15,6 +15,7 @@ import type {
 import promptsData from '../data/prompts.json';
 import { soundFX } from '../utils/audio';
 import { networkManager } from '../utils/network';
+import { secureRooms, type Snapshot } from '../utils/secureRooms';
 import { GAME_LIMITS, roundPauseReason, uniqueMostVoted, updateRoundPause } from '../utils/gameRules';
 
 export type AppScreen = 'HOME' | 'GAME_DETAIL' | 'SETUP' | 'LOBBY' | 'PLAYING';
@@ -51,6 +52,7 @@ interface GameStore {
   joinError: string | null;
   lastJoinCode: string;
   hostDisconnected: boolean;
+  networkError: string | null;
   navigateTo: (screen: AppScreen) => void;
   selectGameForDetail: (game: GameType) => void;
   setSetupMode: (mode: 'CREATE' | 'JOIN') => void;
@@ -71,8 +73,8 @@ interface GameStore {
   setLocalPlayerAvatar: (avatar: string) => void;
   setLocalPlayerColor: (color: string) => void;
   
-  createRoom: (hostName: string, avatar?: string, color?: string) => void;
-  joinRoom: (roomCode: string, guestName: string, avatar?: string, color?: string) => void;
+  createRoom: (hostName: string, avatar?: string, color?: string) => void | Promise<void>;
+  joinRoom: (roomCode: string, guestName: string, avatar?: string, color?: string) => void | Promise<void>;
   leaveRoom: () => void;
   reconnectRoom: () => void;
   reconcilePresence: (players: Partial<Player>[]) => void;
@@ -109,16 +111,18 @@ export const useGameStore = create<GameStore>()(
       joinError: null,
       lastJoinCode: '',
       hostDisconnected: false,
+      networkError: null,
 
       navigateTo: (screen) => set({ appScreen: screen }),
 
       selectGameForDetail: (game) => set({ selectedGameType: game, appScreen: 'GAME_DETAIL' }),
 
-      setSetupMode: (mode) => set({ setupMode: mode }),
+      setSetupMode: (mode) => set({ setupMode: mode, joinError: null }),
 
       goHome: () => {
-        networkManager.leaveRoom();
-        set({ appScreen: 'HOME', room: null, selectedGameType: null, devPerspectiveId: null, isDevSimActive: false, hostDisconnected: false });
+        if (secureRooms.enabled) secureRooms.leave();
+        else networkManager.leaveRoom();
+        set({ appScreen: 'HOME', room: null, selectedGameType: null, devPerspectiveId: null, isDevSimActive: false, hostDisconnected: false, networkError: null });
       },
 
       localPlayer: {
@@ -161,6 +165,12 @@ export const useGameStore = create<GameStore>()(
       },
 
       createRoom: (hostName, avatar, color) => {
+        if (secureRooms.enabled) {
+          const state = get();
+          if (!state.selectedGameType) return;
+          return secureRooms.create(state.selectedGameType, { name: hostName, avatar: avatar || state.localPlayer.avatar, color: color || state.localPlayer.color })
+            .then(attachSecureRoom).catch((error: Error) => { set({ joinError: error.message }); });
+        }
         const roomCode = generateRoomCode();
         const hostPlayer: Player = {
           ...get().localPlayer,
@@ -207,6 +217,11 @@ export const useGameStore = create<GameStore>()(
       },
 
       joinRoom: (roomCode, guestName, avatar, color) => {
+        if (secureRooms.enabled) {
+          const player = get().localPlayer;
+          return secureRooms.join(roomCode, { name: guestName, avatar: avatar || player.avatar, color: color || player.color })
+            .then(attachSecureRoom).catch((error: Error) => { set({ joinError: error.message }); });
+        }
         const normalizedCode = roomCode.trim().toUpperCase();
         const guestPlayer: Player = {
           ...get().localPlayer,
@@ -259,6 +274,7 @@ export const useGameStore = create<GameStore>()(
       },
 
       leaveRoom: () => {
+        if (secureRooms.enabled) { secureRooms.leave(); set({ room: null, appScreen: 'HOME', networkError: null }); return; }
         networkManager.leaveRoom();
         set({ room: null, devPerspectiveId: null, isDevSimActive: false, appScreen: 'HOME' });
       },
@@ -284,6 +300,11 @@ export const useGameStore = create<GameStore>()(
       reconnectRoom: () => {
         const { room, localPlayer } = get();
         if (!room) return;
+        if (secureRooms.enabled) {
+          void secureRooms.restore(room.roomCode).then(attachSecureRoom).catch((error: Error) =>
+            set({ room: null, appScreen: 'HOME', networkError: error.message, hostDisconnected: false }));
+          return;
+        }
         networkManager.joinRoom(room.roomCode, localPlayer,
           (state) => get().syncRoomState(state),
           (intent) => get().handleIncomingIntent(intent),
@@ -369,6 +390,10 @@ export const useGameStore = create<GameStore>()(
       },
 
       dispatchIntent: (action, data) => {
+        if (secureRooms.enabled) {
+          if (action !== 'CHAMELEON_GUESS_WORD' || data !== 'TIMEOUT_NONE') secureRooms.send('intent', { intent: action, data });
+          return;
+        }
         const state = get();
         const activePerspectiveId = state.devPerspectiveId || state.localPlayer.id;
         const payload: PlayerIntentPayload = {
@@ -658,6 +683,7 @@ export const useGameStore = create<GameStore>()(
       },
 
       startGame: (gameType) => {
+        if (secureRooms.enabled) { secureRooms.send('start', { game: gameType }); return; }
         const state = get();
         if (!state.localPlayer.isHost || !state.room) return;
 
@@ -775,6 +801,15 @@ export const useGameStore = create<GameStore>()(
       },
 
       advancePhase: (nextPhase) => {
+        if (secureRooms.enabled) {
+          const room = get().room;
+          if ((room?.activeGame === 'CHAMELEON' && room.phase === 'DEAL' && nextPhase === 'ACTION') ||
+              (room?.activeGame === 'HOT_TAKES' && room.phase === 'DEAL' && nextPhase === 'ACTION') ||
+              (room?.activeGame === 'FAKIN_IT' && room.phase === 'DISCUSSION' && nextPhase === 'VOTING')) {
+            secureRooms.send('advance', { phase: nextPhase });
+          }
+          return;
+        }
         const state = get();
         if (!state.localPlayer.isHost || !state.room) return;
         if (roundPauseReason(state.room)) return;
@@ -813,6 +848,7 @@ export const useGameStore = create<GameStore>()(
       },
 
       extendTimer: (seconds = 30) => {
+        if (secureRooms.enabled) { secureRooms.send('extend'); return; }
         const state = get();
         if (!state.localPlayer.isHost || !state.room) return;
 
@@ -836,6 +872,7 @@ export const useGameStore = create<GameStore>()(
       },
 
       cashOutReceipt: () => {
+        if (secureRooms.enabled) { secureRooms.send('cashout'); return; }
         const state = get();
         if (!state.localPlayer.isHost || !state.room) return;
 
@@ -851,6 +888,7 @@ export const useGameStore = create<GameStore>()(
       },
 
       resetToLobby: () => {
+        if (secureRooms.enabled) { secureRooms.send('reset'); return; }
         const state = get();
         if (!state.localPlayer.isHost || !state.room) return;
 
@@ -1076,3 +1114,15 @@ export const useGameStore = create<GameStore>()(
     }
   )
 );
+
+function attachSecureRoom(snapshot: Snapshot) {
+  const apply = ({ room, playerId }: Snapshot) => {
+    const localPlayer = room.players.find(player => player.id === playerId);
+    if (!localPlayer) return;
+    try { sessionStorage.setItem('houseparty-player-id', playerId); } catch { /* Storage may be unavailable. */ }
+    useGameStore.setState({ room, localPlayer, selectedGameType: room.plannedGame || null,
+      appScreen: room.activeGame === 'LOBBY' ? 'LOBBY' : 'PLAYING', joinError: null,
+      hostDisconnected: !localPlayer.isHost && !room.players.some(p => p.isHost && p.isConnected) });
+  };
+  secureRooms.attach(snapshot, apply, networkError => useGameStore.setState({ networkError }));
+}

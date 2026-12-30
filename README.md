@@ -14,9 +14,9 @@
   - Notched analog radio spectrum dial with auditory tick marks and haptic feedback.
   - Top recessed LED dot-matrix marquee (`RM: K9X2`, ticket counter, AFK toggle, Host Operator bar).
   - Strictly locked mobile cabinet viewport (`100dvh`, `max-w-[430px] mx-auto` on desktop).
-- **100% Free-Tier Architecture (Cloudflare Pages + Supabase Realtime):**
+- **Static web client with Supabase multiplayer:**
   - Compiled to 100% static client assets with `public/_redirects` (`/* /index.html 200`).
-  - Multiplayer powered by Supabase Realtime `Broadcast` and `Presence` (0 Postgres tables, 0 database storage).
+  - Multiplayer uses authenticated Edge Functions, private Postgres state, and private Realtime notifications.
   - **Zero-Config Local Fallback:** Automatically falls back to browser `BroadcastChannel` if Supabase environment variables are omitted!
 - **Native Web Audio API & Haptics:**
   - Synthesized 8-bit coin chimes, mechanical relay clicks, rotary ticks, 3-2-1 horns, and game-show buzzers (0 external MP3 files).
@@ -62,21 +62,48 @@
 
 ---
 
-## 🚀 Getting Started
+## Getting started
 
-### Local Development
 ```bash
 npm install
 npm run dev
+npm test
+npm run build
 ```
-Open [http://localhost:5173](http://localhost:5173). Multi-tab testing works automatically out of the box using `BroadcastChannel`.
 
-### Production Deployment (Cloudflare Pages)
-1. Push to your Git repository.
-2. Link to Cloudflare Pages:
-   - **Framework Preset:** Vite
-   - **Build Command:** `npm run build`
-   - **Build Output Directory:** `dist`
-3. Optional: Set Environment Variables in Cloudflare Pages dashboard:
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
+Without Supabase configuration, the app uses a local BroadcastChannel for development. This mode shares game state between tabs and provides no role security. Use it only for local testing.
+
+### Secure multiplayer deployment
+
+1. In the Supabase dashboard, enable **Anonymous Sign-Ins** under Authentication. Review Auth rate limits for your expected party traffic.
+2. Authenticate the Supabase CLI and link this repository to the intended project.
+
+   ```bash
+   supabase login
+   supabase link --project-ref YOUR_PROJECT_REF
+   supabase db push
+   supabase functions deploy multiplayer
+   ```
+
+3. In Realtime settings, disable **Allow public access to channels**. The app subscribes to private, membership-authorized notification channels and fetches player-specific views through the Edge Function.
+4. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in the web deployment environment using the project URL and publishable/anon key. Never put a service-role or secret key in a `VITE_` variable.
+5. Deploy the web build after the migration and function are ready. The migration revokes access to the old public rooms table, so older clients will stop working. Schedule a coordinated rollout and test with fresh rooms.
+
+The Edge Function validates the user's JWT, membership, actions and host permissions. It runs the game engine on the server and returns a filtered view for each player. Postgres stores full state in a private schema and uses version checks to serialize updates. Private Realtime messages contain only change notifications. Polling provides a fallback and drives timeouts and presence expiry.
+
+### Verification
+
+```bash
+npm test
+npm run lint
+npm run build
+deno check supabase/functions/multiplayer/index.ts
+npx playwright install chromium
+npm run test:browser
+```
+
+The server tests cover all four games, role redaction, unauthorized actions, duplicate votes, timers, capacity, and reconnection. The browser suite runs three independent sessions against a loopback mock, including a mobile viewport. Set `PLAYWRIGHT_CHROME_PATH` to use an existing Chrome executable. After deployment, test with separate devices or browser profiles against the linked Supabase project. Check that anonymous clients cannot read `houseparty_private` or the legacy `rooms` table and that private channel authorization works. Review existing Realtime policies for broad access grants.
+
+### Local configuration
+
+Copy `.env.example` to `.env` and fill in the two public Supabase settings to use the secure backend. With these settings present, the app requires the deployed migration and function. It does not fall back to insecure local play on a backend error.

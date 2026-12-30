@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect } from 'react';
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 import { useGameStore } from './store/gameStore';
 import { HomeView, PartyMark } from './components/views/HomeView';
 import { SetupView } from './components/views/SetupView';
@@ -13,6 +13,29 @@ const WavelengthView = lazy(() => import('./components/views/WavelengthView').th
 const FakinItView = lazy(() => import('./components/views/FakinItView').then((m) => ({ default: m.FakinItView })));
 const HotTakesView = lazy(() => import('./components/views/HotTakesView').then((m) => ({ default: m.HotTakesView })));
 const ReceiptView = lazy(() => import('./components/views/ReceiptView').then((m) => ({ default: m.ReceiptView })));
+
+// Keep the game mounted across phase changes so timers and input state survive.
+function PhaseSurface({ phase, children }: { phase: string; children: React.ReactNode }) {
+  const surface = useRef<HTMLDivElement>(null);
+  const previousPhase = useRef(phase);
+
+  useLayoutEffect(() => {
+    if (previousPhase.current === phase) return;
+    previousPhase.current = phase;
+    const element = surface.current;
+    if (!element?.animate) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const animation = element.animate(
+      reduced
+        ? [{ opacity: 0.9 }, { opacity: 1 }]
+        : [{ opacity: 0.85, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }],
+      { duration: 180, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+    );
+    return () => animation.cancel();
+  }, [phase]);
+
+  return <div ref={surface} className="party-game-stage relative min-h-0 w-full flex-1 overflow-y-auto">{children}</div>;
+}
 
 const InGameStatusBar: React.FC = () => {
   const { room, localPlayer } = useGameStore();
@@ -76,7 +99,7 @@ const renderGame = (activeGame: string) => {
 };
 
 export const App: React.FC = () => {
-  const { appScreen, room, navigateTo, devPerspectiveId, hostDisconnected, reconnectRoom, localPlayer, resetToLobby } = useGameStore();
+  const { appScreen, room, navigateTo, devPerspectiveId, hostDisconnected, networkError, reconnectRoom, localPlayer, resetToLobby, goHome } = useGameStore();
   const activeGame = room?.activeGame;
 
   useEffect(() => {
@@ -118,11 +141,11 @@ export const App: React.FC = () => {
               </div>
             ) : <>
             <PhaseGuide room={room} player={room.players.find((p) => p.id === devPerspectiveId) || localPlayer} />
-            <div className="party-game-stage relative min-h-0 w-full flex-1 overflow-y-auto">
+            <PhaseSurface phase={`${room.activeGame}-${room.roundNumber}-${room.phase}`}>
               <React.Fragment key={`${room.activeGame}-${room.roundNumber}-${devPerspectiveId || ''}`}>
                 {renderGame(room.activeGame)}
               </React.Fragment>
-            </div>
+            </PhaseSurface>
             </>}
           </>
         );
@@ -146,6 +169,13 @@ export const App: React.FC = () => {
           </div>
         </header>}
         <div key={appScreen} className={`party-screen-body ${appScreen === 'PLAYING' ? 'party-play-content' : ''}`}>
+        {networkError && <div role="alert" className="party-connection-note">
+          <span>{networkError}</span>
+          <button type="button" className="paper-button" onClick={() => {
+            if (room) goHome();
+            else useGameStore.setState({ networkError: null });
+          }}>{room ? 'Leave room' : 'Dismiss'}</button>
+        </div>}
         {hostDisconnected && room && (
           <div role="alert" className="shrink-0 border-b border-amber-400/30 bg-amber-950 px-4 py-3 text-sm text-amber-100">
             <p className="font-bold">Host disconnected</p>

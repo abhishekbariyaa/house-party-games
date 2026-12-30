@@ -60,7 +60,6 @@ export const WavelengthView: React.FC = () => {
 
   const handleDialChange = (val: number) => {
     setLocalDialValue(val);
-    dispatchIntent('WAVELENGTH_TUNE_VALUE', val);
   };
 
   const handleLockFrequency = () => {

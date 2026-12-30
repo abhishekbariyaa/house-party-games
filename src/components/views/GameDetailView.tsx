@@ -154,7 +154,9 @@ export const GameDetailView: React.FC = () => {
       <div className="party-guide-heading"><h2>How to play</h2><span>4 steps</span></div>
       <div className="party-guide-grid">
         <div className="party-rule-visual">
-          <RuleIllustration game={game} step={step} title={current.title} />
+          <div key={step} className="party-illustration-change">
+            <RuleIllustration game={game} step={step} title={current.title} />
+          </div>
           <div className="party-visual-caption">
             <span>Step {step + 1} of {totalSteps}</span>
             <div className="party-rule-controls">

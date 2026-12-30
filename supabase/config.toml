@@ -1,0 +1,5 @@
+[auth]
+enable_anonymous_sign_ins = true
+
+[functions.multiplayer]
+verify_jwt = true

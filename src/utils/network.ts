@@ -17,6 +17,10 @@ const hasSupabaseConfig = Boolean(
 // Shared Supabase client instance
 export const supabaseClient: SupabaseClient | null = hasSupabaseConfig
   ? createClient(supabaseUrl, supabaseAnonKey, {
+      auth: {
+        storage: typeof sessionStorage !== 'undefined' ? sessionStorage : undefined,
+        storageKey: 'houseparty-auth-v2',
+      },
       realtime: {
         params: {
           eventsPerSecond: 20,

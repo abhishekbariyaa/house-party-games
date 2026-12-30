@@ -257,7 +257,7 @@ export const FakinItView: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            {activePlayers.map((targetPlayer) => {
+            {activePlayers.filter(player => player.id !== activePerspectiveId).map((targetPlayer) => {
               const isSelected = myVote === targetPlayer.id;
               return (
                 <button

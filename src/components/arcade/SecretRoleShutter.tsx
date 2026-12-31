@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { Eye, Lock, EyeOff } from 'lucide-react';
 import { soundFX } from '../../utils/audio';
 
@@ -17,6 +17,7 @@ export const SecretRoleShutter: React.FC<SecretRoleShutterProps> = ({
   warningText = 'Hold to Reveal Role',
 }) => {
   const [isPeeking, setIsPeeking] = useState(false);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     const hide = () => setIsPeeking(false);
@@ -84,14 +85,12 @@ export const SecretRoleShutter: React.FC<SecretRoleShutterProps> = ({
 
       {/* Shutter Physical Door Overlay */}
       <motion.div
+        initial={false}
         animate={{
           y: isPeeking ? '-104%' : '0%',
         }}
-        transition={{
-          type: 'spring',
-          stiffness: 420,
-          damping: 32,
-        }}
+        // Cover the secret immediately on release, including when focus is lost.
+        transition={ !isPeeking || reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 32 } }
         className="absolute inset-x-0 top-0 h-[calc(100%-66px)] z-20 flex flex-col justify-between p-5 rounded-[26px] bg-[#171725] border border-white/[0.12]"
         style={{
           boxShadow: 'none',
@@ -99,7 +98,7 @@ export const SecretRoleShutter: React.FC<SecretRoleShutterProps> = ({
       >
         <div className="w-full flex items-center justify-between">
           <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/10">
-            <span className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-indigo-400" />
             <span className="text-[11px] font-bold text-white/80">Confidential</span>
           </div>
           <Lock className="w-4 h-4 text-white/40" />
@@ -149,10 +148,10 @@ export const SecretRoleShutter: React.FC<SecretRoleShutterProps> = ({
           className={`
             w-full py-3.5 px-4 rounded-2xl font-black text-sm tracking-tight
             flex items-center justify-center gap-2 select-none touch-none
-            transition-all duration-150 active:scale-[0.98] border border-white/20
+            party-hold-button border border-white/20
             ${isPeeking 
               ? 'bg-indigo-600 text-white'
-              : 'bg-[#F4F4F6] text-[#13131D] hover:bg-white'
+              : 'bg-[#F4F4F6] text-[#13131D] party-hold-light'
             }
           `}
         >

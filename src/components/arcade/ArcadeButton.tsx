@@ -61,8 +61,8 @@ export const ArcadeButton: React.FC<ArcadeButtonProps> = ({
         ${fullWidth ? 'w-full' : ''}
         select-none tracking-tight font-extrabold
         border border-white/15
-        transition-all duration-150
-        ${disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer active:scale-95'}
+        party-control-motion
+        ${disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}
         ${className}
       `}
       {...props}

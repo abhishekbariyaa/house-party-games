@@ -1,5 +1,5 @@
-import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
-import { useGameStore } from './store/gameStore';
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useGameStore, type AppScreen } from './store/gameStore';
 import { HomeView, PartyMark } from './components/views/HomeView';
 import { SetupView } from './components/views/SetupView';
 import { LobbyView } from './components/views/LobbyView';
@@ -14,6 +14,14 @@ const FakinItView = lazy(() => import('./components/views/FakinItView').then((m)
 const HotTakesView = lazy(() => import('./components/views/HotTakesView').then((m) => ({ default: m.HotTakesView })));
 const ReceiptView = lazy(() => import('./components/views/ReceiptView').then((m) => ({ default: m.ReceiptView })));
 
+const screenOrder: Record<AppScreen, number> = { HOME: 0, GAME_DETAIL: 1, SETUP: 2, LOBBY: 3, PLAYING: 4 };
+
+// Capture direction on mount so room updates cannot change an in-flight entrance.
+function ScreenSurface({ screen, previous, keyboard, children }: { screen: AppScreen; previous: AppScreen | null; keyboard: boolean; children: React.ReactNode }) {
+  const [direction] = useState(() => keyboard ? 'instant' : previous === null ? 'initial' : screenOrder[screen] < screenOrder[previous] ? 'back' : 'forward');
+  return <div data-direction={direction} className={`party-screen-body ${screen === 'PLAYING' ? 'party-play-content' : ''}`}>{children}</div>;
+}
+
 // Keep the game mounted across phase changes so timers and input state survive.
 function PhaseSurface({ phase, children }: { phase: string; children: React.ReactNode }) {
   const surface = useRef<HTMLDivElement>(null);
@@ -27,8 +35,8 @@ function PhaseSurface({ phase, children }: { phase: string; children: React.Reac
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const animation = element.animate(
       reduced
-        ? [{ opacity: 0.9 }, { opacity: 1 }]
-        : [{ opacity: 0.85, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }],
+        ? [{ opacity: 0.96 }, { opacity: 1 }]
+        : [{ opacity: 0.9, transform: 'translateY(8px)' }, { opacity: 1, transform: 'translateY(0)' }],
       { duration: 180, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
     );
     return () => animation.cancel();
@@ -101,6 +109,10 @@ const renderGame = (activeGame: string) => {
 export const App: React.FC = () => {
   const { appScreen, room, navigateTo, devPerspectiveId, hostDisconnected, networkError, reconnectRoom, localPlayer, resetToLobby, goHome } = useGameStore();
   const activeGame = room?.activeGame;
+  const previousScreen = useRef<AppScreen | null>(null);
+  const keyboardInput = useRef(false);
+
+  useLayoutEffect(() => { previousScreen.current = appScreen; keyboardInput.current = false; }, [appScreen]);
 
   useEffect(() => {
     if (useGameStore.getState().room) useGameStore.getState().reconnectRoom();
@@ -140,7 +152,9 @@ export const App: React.FC = () => {
                 {localPlayer.isHost && <button type="button" onClick={resetToLobby} className="min-h-11 rounded-xl bg-indigo-600 px-5 font-bold text-white">Return to lobby</button>}
               </div>
             ) : <>
-            <PhaseGuide room={room} player={room.players.find((p) => p.id === devPerspectiveId) || localPlayer} />
+            <div key={`${room.activeGame}-${room.roundNumber}-${room.phase}`} className="party-phase-guide">
+              <PhaseGuide room={room} player={room.players.find((p) => p.id === devPerspectiveId) || localPlayer} />
+            </div>
             <PhaseSurface phase={`${room.activeGame}-${room.roundNumber}-${room.phase}`}>
               <React.Fragment key={`${room.activeGame}-${room.roundNumber}-${devPerspectiveId || ''}`}>
                 {renderGame(room.activeGame)}
@@ -159,6 +173,8 @@ export const App: React.FC = () => {
       className="w-full h-[100dvh] flex items-center justify-center overflow-hidden relative"
     >
       <main
+        onKeyDownCapture={() => { keyboardInput.current = true; }}
+        onPointerDownCapture={() => { keyboardInput.current = false; }}
         className={`party-app-shell ${appScreen === 'HOME' ? 'party-home-shell' : appScreen === 'PLAYING' ? 'party-play-shell' : appScreen === 'GAME_DETAIL' ? 'party-paper-shell party-detail-shell' : appScreen === 'SETUP' ? 'party-paper-shell party-setup-shell' : 'party-paper-shell party-lobby-shell'}`}
         aria-label="HouseParty Arcade"
       >
@@ -168,7 +184,7 @@ export const App: React.FC = () => {
             <span className="party-location">{appScreen === 'GAME_DETAIL' ? 'Game guide' : appScreen === 'SETUP' ? 'Room setup' : appScreen === 'LOBBY' ? `Lobby · ${room?.roomCode || ''}` : `Playing · ${room?.roomCode || ''}`}</span>
           </div>
         </header>}
-        <div key={appScreen} className={`party-screen-body ${appScreen === 'PLAYING' ? 'party-play-content' : ''}`}>
+        <ScreenSurface key={appScreen} screen={appScreen} previous={previousScreen.current} keyboard={keyboardInput.current}>
         {networkError && <div role="alert" className="party-connection-note">
           <span>{networkError}</span>
           <button type="button" className="paper-button" onClick={() => {
@@ -189,7 +205,7 @@ export const App: React.FC = () => {
         <Suspense fallback={<div role="status" className="flex flex-1 items-center justify-center text-sm">Loading game…</div>}>
           {renderScreen()}
         </Suspense>
-        </div>
+        </ScreenSurface>
       </main>
     </div>
   );

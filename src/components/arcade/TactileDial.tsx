@@ -74,7 +74,7 @@ export const TactileDial: React.FC<TactileDialProps> = ({
         {/* Revealed Target Bullseye (Target Zone) */}
         {showBullseye && (
           <div
-            className="absolute top-0 bottom-0 pointer-events-none transition-all duration-500 rounded-lg overflow-hidden flex items-center justify-center"
+            className="absolute top-0 bottom-0 pointer-events-none rounded-lg party-dial-reveal overflow-hidden flex items-center justify-center"
             style={{
               left: `${Math.max(0, targetValue - 18)}%`,
               width: '36%',
@@ -101,7 +101,7 @@ export const TactileDial: React.FC<TactileDialProps> = ({
             {revealedGuesses.map((p) => (
               <div
                 key={p.playerId}
-                className="absolute -translate-x-1/2 flex flex-col items-center transition-all duration-500"
+                className="absolute -translate-x-1/2 flex flex-col items-center party-dial-pin"
                 style={{ left: `${p.guess}%` }}
               >
                 <div
@@ -118,7 +118,7 @@ export const TactileDial: React.FC<TactileDialProps> = ({
 
         {/* Draggable Indicator Needle */}
         <div
-          className="absolute top-2 bottom-2 w-1.5 -translate-x-1/2 pointer-events-none transition-all duration-75"
+          className="absolute top-2 bottom-2 w-1.5 -translate-x-1/2 pointer-events-none"
           style={{ left: `${value}%` }}
         >
           <div className="w-full h-full bg-indigo-500 rounded-full shadow-lg" />

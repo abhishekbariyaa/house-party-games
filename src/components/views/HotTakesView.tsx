@@ -186,7 +186,7 @@ export const HotTakesView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => sendReaction('SUS')}
-                  className="py-3 px-2 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 text-xs font-bold text-white transition-all active:scale-95 flex items-center justify-center gap-1.5"
+                  className="py-3 px-2 rounded-2xl bg-white/5 party-play-choice border border-white/5 text-xs font-bold text-white party-control-motion  flex items-center justify-center gap-1.5"
                 >
                   <span>🚨</span>
                   <span>Sus</span>
@@ -194,7 +194,7 @@ export const HotTakesView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => sendReaction('SPICY')}
-                  className="py-3 px-2 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 text-xs font-bold text-white transition-all active:scale-95 flex items-center justify-center gap-1.5"
+                  className="py-3 px-2 rounded-2xl bg-white/5 party-play-choice border border-white/5 text-xs font-bold text-white party-control-motion  flex items-center justify-center gap-1.5"
                 >
                   <span>🔥</span>
                   <span>Spicy</span>
@@ -202,7 +202,7 @@ export const HotTakesView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => sendReaction('CAP')}
-                  className="py-3 px-2 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 text-xs font-bold text-white transition-all active:scale-95 flex items-center justify-center gap-1.5"
+                  className="py-3 px-2 rounded-2xl bg-white/5 party-play-choice border border-white/5 text-xs font-bold text-white party-control-motion  flex items-center justify-center gap-1.5"
                 >
                   <span>🧢</span>
                   <span>Cap</span>
@@ -254,10 +254,10 @@ export const HotTakesView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => dispatchIntent('SUBMIT_VOTE', 'TRUTH')}
-                className={`w-full py-4 px-5 rounded-2xl font-bold text-sm flex items-center justify-between transition-all duration-150 active:scale-95 ${
+                className={`w-full py-4 px-5 rounded-2xl font-bold text-sm flex items-center justify-between party-control-motion  ${
                   myVote === 'TRUTH'
                     ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30 ring-2 ring-emerald-400'
-                    : 'bg-white/5 hover:bg-white/10 text-white border border-white/10'
+                    : 'bg-white/5 party-play-choice text-white border border-white/10'
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -273,10 +273,10 @@ export const HotTakesView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => dispatchIntent('SUBMIT_VOTE', 'BLUFF')}
-                className={`w-full py-4 px-5 rounded-2xl font-bold text-sm flex items-center justify-between transition-all duration-150 active:scale-95 ${
+                className={`w-full py-4 px-5 rounded-2xl font-bold text-sm flex items-center justify-between party-control-motion  ${
                   myVote === 'BLUFF'
                     ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/30 ring-2 ring-rose-400'
-                    : 'bg-white/5 hover:bg-white/10 text-white border border-white/10'
+                    : 'bg-white/5 party-play-choice text-white border border-white/10'
                 }`}
               >
                 <div className="flex items-center gap-3">

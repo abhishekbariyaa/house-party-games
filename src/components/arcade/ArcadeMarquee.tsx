@@ -107,7 +107,7 @@ export const ArcadeMarquee: React.FC = () => {
             onClick={() => toggleAFK(activePlayer.id)}
             title="Toggle AFK Mode"
             className={`
-              px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border transition-all
+              px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase border party-control-motion
               ${activePlayer.isAFK 
                 ? 'bg-red-500/20 text-red-400 border-red-500/50 animate-pulse' 
                 : 'bg-[#12111A] text-gray-400 border-[#2D2A3E] hover:text-white'
@@ -123,7 +123,7 @@ export const ArcadeMarquee: React.FC = () => {
             onClick={toggleDevSim}
             title={isDevSimActive ? 'Disable 4-Player Simulation' : 'Enable 4-Player Sandbox Simulator'}
             className={`
-              p-1 rounded border transition-all
+              p-1 rounded border party-control-motion
               ${isDevSimActive 
                 ? 'bg-amber-500/20 text-amber-300 border-amber-500/60 shadow-[0_0_8px_rgba(255,199,0,0.4)]' 
                 : 'bg-[#12111A] text-gray-500 border-[#2D2A3E] hover:text-amber-400'

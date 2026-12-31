@@ -138,7 +138,7 @@ export const FakinItView: React.FC = () => {
       <div className="absolute inset-0 z-50 bg-[#0B0B10] flex flex-col items-center justify-center p-6 text-center select-none overflow-hidden">
         <motion.div
           key={String(countdownNum)}
-          initial={{ scale: 0.6, opacity: 0 }}
+          initial={{ scale: 0.9, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 1.3, opacity: 0 }}
           transition={{ type: 'spring', stiffness: 500, damping: 25 }}
@@ -264,7 +264,7 @@ export const FakinItView: React.FC = () => {
                   key={targetPlayer.id}
                   type="button"
                   onClick={() => dispatchIntent('SUBMIT_VOTE', targetPlayer.id)}
-                  className={`flex items-center gap-2.5 p-3 rounded-2xl transition-all duration-150 active:scale-95 text-left ${
+                  className={`flex items-center gap-2.5 p-3 rounded-2xl party-control-motion  text-left ${
                     isSelected
                       ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/30 ring-2 ring-rose-400'
                       : 'bg-white/5 hover:bg-white/10 text-white/80 border border-white/5'

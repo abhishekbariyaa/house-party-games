@@ -20,11 +20,23 @@
 }
 .party-screen-body { flex: 1; min-height: 0; overflow-y: auto; }
 .party-connection-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: var(--soft); color: var(--ink); border-bottom: 1px solid var(--line); }
-.party-screen-body { animation: party-screen-enter 200ms var(--ease-out) both; }
+.party-screen-body { animation: party-screen-enter 220ms var(--ease-out); }
+.party-screen-body[data-direction="forward"] { animation-name: party-screen-forward; }
+.party-screen-body[data-direction="back"] { animation-name: party-screen-back; }
+.party-screen-body[data-direction="instant"] { animation: none; }
 @keyframes party-screen-enter {
-  from { opacity: 0.85; }
+  from { opacity: 0.94; }
   to { opacity: 1; }
 }
+@keyframes party-screen-forward {
+  from { opacity: 0.9; transform: translateX(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes party-screen-back {
+  from { opacity: 0.9; transform: translateX(-12px); }
+  to { opacity: 1; transform: none; }
+}
+.party-phase-guide { animation: party-illustration-enter 180ms var(--ease-out); }
 .party-illustration-change { animation: party-illustration-enter 180ms var(--ease-out) both; }
 @keyframes party-illustration-enter {
   from { opacity: 0.8; transform: translateY(3px); }
@@ -50,7 +62,6 @@
   .paper-button:hover { background: var(--soft); }
 }
 .ink-button { background: var(--ink); color: var(--paper); }
-.ink-button:hover { background: #40382e; }
 .paper-button:disabled { background: var(--soft); border-color: var(--line); color: var(--muted); cursor: not-allowed; }
 .party-app-shell :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .party-kicker { margin: 0; color: var(--muted); font: 700 11px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .09em; }
@@ -75,12 +86,22 @@
 .party-carousel-controls { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 8px 16px; }
 .party-dots { display: flex; align-items: center; }
 .party-dots button { display: grid; place-items: center; width: 28px; height: 36px; border: 0; background: none; }
-.party-dots span { width: 8px; height: 8px; border-radius: 8px; background: #c8bfab; }
-.party-dots .selected span { width: 20px; background: var(--ink); }
+.party-dots span { width: 20px; height: 8px; border-radius: 8px; background: #c8bfab; transform: scaleX(.4); transition: transform 180ms var(--ease-out), background-color 180ms ease; }
+.party-dots .selected span { transform: scaleX(1); background: var(--ink); }
 .party-count { color: var(--muted); font: 700 12px ui-monospace, monospace; }
 .party-arrows { margin-left: auto; display: flex; gap: 7px; }
 .party-arrows button { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); }
-.party-arrows button:hover, .party-shelf-item:hover { background: var(--soft); }
+.party-arrows button, .party-shelf-item, .party-avatar-grid button, .party-color-grid button,
+.party-step-number { transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms var(--ease-out); }
+.party-arrows button:active, .party-shelf-item:active, .party-avatar-grid button:active, .party-color-grid button:active { transform: scale(.97); }
+.party-shelf-item > svg { transition: transform 160ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .ink-button:hover { background: #40382e; }
+  .party-arrows button:hover, .party-shelf-item:hover, .party-avatar-grid button:hover { background: var(--soft); }
+  .party-shelf-item:hover > svg { transform: translateX(3px); }
+  .party-hold-light:hover { background-color: white; }
+  .party-play-choice:hover { border-color: var(--accent); }
+}
 .party-library-heading, .party-players-heading, .party-guide-heading {
   display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
   border-bottom: 1.5px solid var(--ink); padding-bottom: 10px; margin-bottom: 10px;
@@ -167,6 +188,7 @@
 .party-players-heading h2 { display: flex; align-items: center; gap: 8px; }
 .party-player-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .party-player { display: flex; align-items: center; gap: 10px; padding: 10px; min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.party-player { animation: party-illustration-enter 200ms var(--ease-out); }
 .party-player-avatar { width: 40px; height: 40px; font-size: 22px; }
 .party-player > div { min-width: 0; display: flex; flex-direction: column; }
 .party-player strong { overflow-wrap: anywhere; font-size: 15px; }
@@ -204,7 +226,9 @@
 .party-dialog-content p { margin: 0; color: #655e53; font-size: 15px; line-height: 1.5; }
 .party-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .party-danger-button { background: #a83e32; border-color: #a83e32; color: white; }
-.party-danger-button:hover { background: #883128; }
+@media (hover: hover) and (pointer: fine) {
+  .party-danger-button:hover { background: #883128; }
+}
 
 /* Play uses the same paper surfaces at every viewport width. Private cards
    and the dial rail keep an ink surface to make their controls distinct. */
@@ -237,6 +261,21 @@
 .party-action[data-tone="purple"] { background: #604995; color: white; border-color: #604995; }
 .party-action[data-tone="gray"] { background: var(--soft); color: var(--muted); border-color: var(--line); opacity: .8; }
 .party-action[data-tone="white"] { background: var(--panel); color: var(--ink); }
+.party-control-motion, .party-hold-button, .party-action {
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease;
+}
+.party-control-motion:not(.party-action) { transition-property: background-color, border-color, color, opacity, transform; }
+button.party-control-motion:not(.party-action), .party-hold-button {
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, opacity 150ms ease, transform 160ms var(--ease-out);
+}
+button.party-control-motion:not(.party-action):active:not(:disabled):not(:focus-visible),
+.party-hold-button:active:not(:focus-visible) { transform: scale(.97); }
+.party-dial-reveal, .party-dial-pin { animation: party-screen-enter 200ms var(--ease-out); }
+.party-awards > div, .party-leaderboard li { animation: party-illustration-enter 220ms var(--ease-out) backwards; }
+.party-awards > div:nth-child(2), .party-leaderboard li:nth-child(2) { animation-delay: 40ms; }
+.party-leaderboard li:nth-child(3) { animation-delay: 80ms; }
+.party-leaderboard li:nth-child(4) { animation-delay: 120ms; }
+.party-leaderboard li:nth-child(n+5) { animation-delay: 160ms; }
 .party-play-content button:not(.party-action):not(.party-private *):not([class*="bg-indigo-600"]):not([class*="bg-emerald-600"]):not([class*="bg-rose-600"])[class*="text-white"] { color: var(--ink); }
 
 @media (max-width: 740px) {
@@ -282,7 +321,14 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .party-app-shell *, .party-app-shell *::before, .party-app-shell *::after { transition-duration: .01ms !important; scroll-behavior: auto !important; }
-  .party-illustration-change { animation-name: party-screen-enter; }
+  .party-screen-body[data-direction]:not([data-direction="instant"]), .party-phase-guide, .party-illustration-change, .party-player,
+  .party-awards > div, .party-leaderboard li, .party-dial-reveal, .party-dial-pin {
+    animation: party-screen-enter 140ms var(--ease-out) !important;
+  }
+  .party-app-shell button:active, .party-shelf-item:hover > svg { transform: none !important; }
+  .party-dots span, .party-dots .selected span { transform: none; }
+  .party-dots span { width: 8px; }
+  .party-dots .selected span { width: 20px; }
   .party-confirm-dialog, .party-confirm-dialog[open] { transform: none; }
 }
 

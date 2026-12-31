@@ -109,7 +109,7 @@ export const ChameleonView: React.FC = () => {
                       <div
                         key={i}
                         className={`
-                          p-2 rounded-xl text-[11px] font-bold text-center flex items-center justify-center transition-all
+                          p-2 rounded-xl text-[11px] font-bold text-center flex items-center justify-center party-control-motion
                           ${isTarget
                             ? 'bg-emerald-600 text-white font-black shadow-md'
                             : 'bg-white/5 text-white/70 border border-white/5'
@@ -185,7 +185,7 @@ export const ChameleonView: React.FC = () => {
                 <div
                   key={spId}
                   className={`
-                    w-7 h-7 rounded-xl text-xs flex items-center justify-center font-bold transition-all
+                    w-7 h-7 rounded-xl text-xs flex items-center justify-center font-bold party-control-motion
                     ${isCurr ? 'ring-2 ring-white scale-110 shadow' : isPast ? 'opacity-30' : 'opacity-60'}
                   `}
                   style={{ backgroundColor: spPlayer?.color }}
@@ -275,7 +275,7 @@ export const ChameleonView: React.FC = () => {
                   key={targetPlayer.id}
                   type="button"
                   onClick={() => dispatchIntent('SUBMIT_VOTE', targetPlayer.id)}
-                  className={`flex items-center gap-2.5 p-3 rounded-2xl transition-all duration-150 active:scale-95 text-left ${
+                  className={`flex items-center gap-2.5 p-3 rounded-2xl party-control-motion  text-left ${
                     isSelected
                       ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30 ring-2 ring-indigo-400'
                       : 'bg-white/5 hover:bg-white/10 text-white/80 border border-white/5'
@@ -351,7 +351,7 @@ export const ChameleonView: React.FC = () => {
                   key={i}
                   type="button"
                   onClick={() => dispatchIntent('CHAMELEON_GUESS_WORD', word)}
-                  className="p-2 rounded-xl text-[10px] font-bold bg-white/5 hover:bg-white/10 border border-white/10 text-white truncate active:scale-95 transition-all"
+                  className="p-2 rounded-xl text-[10px] font-bold bg-white/5 hover:bg-white/10 border border-white/10 text-white truncate  party-control-motion"
                 >
                   {word}
                 </button>

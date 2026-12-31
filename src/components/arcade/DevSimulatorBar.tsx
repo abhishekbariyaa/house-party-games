@@ -95,7 +95,7 @@ export const DevSimulatorBar: React.FC = () => {
           type="button"
           onClick={() => setDevPerspective(null)}
           className={`
-            py-1.5 px-1 rounded-lg text-[10px] font-mono font-bold uppercase border flex flex-col items-center gap-0.5 transition-all
+            py-1.5 px-1 rounded-lg text-[10px] font-mono font-bold uppercase border flex flex-col items-center gap-0.5 party-control-motion
             ${currentPerspective === localPlayer.id
               ? 'bg-cyan-500 text-[#12111A] border-cyan-300 shadow-[0_2px_8px_rgba(0,240,255,0.4)]'
               : 'bg-[#12111A] text-gray-400 border-[#2D2A3E] hover:text-white'
@@ -111,7 +111,7 @@ export const DevSimulatorBar: React.FC = () => {
           type="button"
           onClick={() => setDevPerspective('bot-rohit')}
           className={`
-            py-1.5 px-1 rounded-lg text-[10px] font-mono font-bold uppercase border flex flex-col items-center gap-0.5 transition-all
+            py-1.5 px-1 rounded-lg text-[10px] font-mono font-bold uppercase border flex flex-col items-center gap-0.5 party-control-motion
             ${currentPerspective === 'bot-rohit'
               ? 'bg-rose-500 text-white border-rose-300 shadow-[0_2px_8px_rgba(244,63,94,0.4)]'
               : 'bg-[#12111A] text-gray-400 border-[#2D2A3E] hover:text-white'
@@ -127,7 +127,7 @@ export const DevSimulatorBar: React.FC = () => {
           type="button"
           onClick={() => setDevPerspective('bot-aditya')}
           className={`
-            py-1.5 px-1 rounded-lg text-[10px] font-mono font-bold uppercase border flex flex-col items-center gap-0.5 transition-all
+            py-1.5 px-1 rounded-lg text-[10px] font-mono font-bold uppercase border flex flex-col items-center gap-0.5 party-control-motion
             ${currentPerspective === 'bot-aditya'
               ? 'bg-emerald-500 text-[#12111A] border-emerald-300 shadow-[0_2px_8px_rgba(16,185,129,0.4)]'
               : 'bg-[#12111A] text-gray-400 border-[#2D2A3E] hover:text-white'
@@ -143,7 +143,7 @@ export const DevSimulatorBar: React.FC = () => {
           type="button"
           onClick={() => setDevPerspective('bot-suraj')}
           className={`
-            py-1.5 px-1 rounded-lg text-[10px] font-mono font-bold uppercase border flex flex-col items-center gap-0.5 transition-all
+            py-1.5 px-1 rounded-lg text-[10px] font-mono font-bold uppercase border flex flex-col items-center gap-0.5 party-control-motion
             ${currentPerspective === 'bot-suraj'
               ? 'bg-purple-500 text-white border-purple-300 shadow-[0_2px_8px_rgba(168,85,247,0.4)]'
               : 'bg-[#12111A] text-gray-400 border-[#2D2A3E] hover:text-white'
